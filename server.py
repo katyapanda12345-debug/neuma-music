@@ -141,7 +141,7 @@ def init_db():
   CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,display_name TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS memberships(user_id INTEGER NOT NULL,church_id TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('admin','editor','viewer')),PRIMARY KEY(user_id,church_id),FOREIGN KEY(user_id) REFERENCES users(id),FOREIGN KEY(church_id) REFERENCES churches(id));
   CREATE TABLE IF NOT EXISTS songs(church_id TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,artist TEXT NOT NULL,key TEXT NOT NULL,bpm INTEGER NOT NULL,structure TEXT NOT NULL,lyrics TEXT NOT NULL,source_url TEXT NOT NULL DEFAULT '',fav INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,PRIMARY KEY(church_id,id),FOREIGN KEY(church_id) REFERENCES churches(id));
-  CREATE TABLE IF NOT EXISTS invites(id INTEGER PRIMARY KEY AUTOINCREMENT,church_id TEXT NOT NULL,code_hash TEXT NOT NULL UNIQUE,role TEXT NOT NULL CHECK(role IN ('editor','viewer')),created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,max_uses INTEGER NOT NULL DEFAULT 1,uses INTEGER NOT NULL DEFAULT 0,revoked INTEGER NOT NULL DEFAULT 0,FOREIGN KEY(church_id) REFERENCES churches(id));
+  CREATE TABLE IF NOT EXISTS invites(id INTEGER PRIMARY KEY AUTOINCREMENT,church_id TEXT NOT NULL,code_hash TEXT NOT NULL UNIQUE,role TEXT NOT NULL CHECK(role IN ('editor','viewer')),created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,max_uses INTEGER NOT NULL DEFAULT 1,uses INTEGER NOT NULL DEFAULT 0,revoked INTEGER NOT NULL DEFAULT 0,team_id INTEGER,FOREIGN KEY(church_id) REFERENCES churches(id));
   CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,church_id TEXT NOT NULL,title TEXT NOT NULL,event_date TEXT NOT NULL,details TEXT NOT NULL DEFAULT '',event_type TEXT NOT NULL,created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,parent_event_id INTEGER,FOREIGN KEY(church_id) REFERENCES churches(id));
   CREATE TABLE IF NOT EXISTS event_assignments(event_id INTEGER NOT NULL,user_id INTEGER NOT NULL,church_id TEXT NOT NULL,role_on_event TEXT NOT NULL DEFAULT 'Participante',PRIMARY KEY(event_id,user_id),FOREIGN KEY(event_id) REFERENCES events(id),FOREIGN KEY(user_id) REFERENCES users(id));
   CREATE TABLE IF NOT EXISTS event_role_slots(id INTEGER PRIMARY KEY AUTOINCREMENT,event_id INTEGER NOT NULL,church_id TEXT NOT NULL,group_name TEXT NOT NULL,role_name TEXT NOT NULL,group_order INTEGER NOT NULL DEFAULT 0,role_order INTEGER NOT NULL DEFAULT 0,user_id INTEGER,UNIQUE(event_id,group_name,role_name),FOREIGN KEY(event_id) REFERENCES events(id),FOREIGN KEY(user_id) REFERENCES users(id));
@@ -157,6 +157,10 @@ def init_db():
   CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at);
   CREATE TABLE IF NOT EXISTS push_subscriptions(endpoint TEXT PRIMARY KEY,church_id TEXT NOT NULL,user_id INTEGER NOT NULL,subscription_json TEXT NOT NULL,created_at INTEGER NOT NULL,FOREIGN KEY(church_id) REFERENCES churches(id),FOREIGN KEY(user_id) REFERENCES users(id));
   CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(church_id,user_id);''')
+  if DATABASE_URL:c.execute('ALTER TABLE invites ADD COLUMN IF NOT EXISTS team_id INTEGER')
+  else:
+   invite_cols={row[1] for row in c.execute('PRAGMA table_info(invites)').fetchall()}
+   if 'team_id' not in invite_cols:c.execute('ALTER TABLE invites ADD COLUMN team_id INTEGER')
   if DATABASE_URL:c.execute("ALTER TABLE songs ADD COLUMN IF NOT EXISTS source_url TEXT NOT NULL DEFAULT ''")
   song_cols={row[1] for row in c.execute('PRAGMA table_info(songs)').fetchall()} if not DATABASE_URL else {'source_url'}
   if 'source_url' not in song_cols:c.execute("ALTER TABLE songs ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
@@ -417,6 +421,12 @@ class Handler(SimpleHTTPRequestHandler):
      if c.execute('SELECT 1 FROM users WHERE email=?',(email,)).fetchone(): return self.send_json(409,{'error':'Ese correo ya tiene cuenta. Pide a la administradora que te agregue.'})
      cur=c.execute('INSERT INTO users(email,password_hash,display_name) VALUES(?,?,?)',(email,hash_pw(password),name));uid=cur.lastrowid
      c.execute('INSERT INTO memberships(user_id,church_id,role) VALUES(?,?,?)',(uid,inv['church_id'],inv['role']))
+     team_id=inv['team_id'] if 'team_id' in inv.keys() else None
+     if team_id:
+      group=c.execute('SELECT id,name FROM teams WHERE id=? AND church_id=?',(team_id,inv['church_id'])).fetchone()
+      if group:
+       c.execute('INSERT INTO team_members(team_id,user_id,church_id,role_on_team,joined_at) VALUES(?,?,?,?,?) ON CONFLICT(team_id,user_id) DO NOTHING',(team_id,uid,inv['church_id'],'Integrante',now))
+       add_notification(c,inv['church_id'],uid,'group_added','Ya formas parte de un grupo',f'Te uniste a {group['name']} al crear tu cuenta.',f'team:{team_id}',inv['created_by'])
      c.execute('UPDATE invites SET uses=uses+1 WHERE id=?',(inv['id'],))
    except DB_INTEGRITY_ERRORS: return self.send_json(409,{'error':'No se pudo crear la cuenta con esos datos.'})
    return self.issue_session(uid,201)
@@ -474,6 +484,23 @@ class Handler(SimpleHTTPRequestHandler):
     pos=c.execute('SELECT COALESCE(MAX(position),0)+1 n FROM projection_items WHERE church_id=?',(u['church_id'],)).fetchone()['n']
     cur=c.execute('INSERT INTO projection_items(church_id,item_type,title,reference,content,source_id,position,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)',(u['church_id'],item_type,title,reference,content,source_id,pos,u['id'],int(time.time())))
    return self.send_json(201,{'item':{'id':cur.lastrowid,'item_type':item_type,'title':title,'reference':reference,'content':content,'source_id':source_id,'position':pos}})
+  if path.startswith('/api/teams/') and path.endswith('/invites'):
+   a=self.auth()
+   if not a:return self.send_json(401,{'error':'Inicia sesión'})
+   _,u=a
+   if u['role'] not in ('admin','editor'):return self.send_json(403,{'error':'Solo administración y editores pueden invitar a un grupo'})
+   try:tid=int(path.strip('/').split('/')[2])
+   except:return self.send_json(400,{'error':'Grupo inválido'})
+   with conn() as c:
+    team=c.execute('SELECT id,name FROM teams WHERE id=? AND church_id=?',(tid,u['church_id'])).fetchone()
+    if not team:return self.send_json(404,{'error':'Grupo no encontrado'})
+    c.execute('BEGIN IMMEDIATE')
+    count=c.execute('SELECT COUNT(*) n FROM memberships WHERE church_id=?',(u['church_id'],)).fetchone()['n']
+    open_inv=c.execute('SELECT COUNT(*) n FROM invites WHERE church_id=? AND revoked=0 AND expires_at>? AND uses<max_uses',(u['church_id'],int(time.time()))).fetchone()['n']
+    if count+open_inv>=50:return self.send_json(400,{'error':'No hay espacios disponibles para más invitaciones.'})
+    code='NEUMA-'+secrets.token_hex(3).upper();now=int(time.time());expires=now+7*86400
+    cur=c.execute('INSERT INTO invites(church_id,code_hash,role,created_by,created_at,expires_at,team_id) VALUES(?,?,?,?,?,?,?)',(u['church_id'],hashlib.sha256(code.encode()).hexdigest(),'viewer',u['id'],now,expires,tid))
+   return self.send_json(201,{'id':cur.lastrowid,'code':code,'role':'viewer','team_id':tid,'team_name':team['name'],'expires_at':expires})
   if path.startswith('/api/teams/') and path.endswith('/call-link'):
    a=self.auth()
    if not a:return self.send_json(401,{'error':'Inicia sesión'})
