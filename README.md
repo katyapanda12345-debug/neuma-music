@@ -1,6 +1,6 @@
 # NEUMA · The Sound of Faith · Music · Worship · Faith
 
-Aplicación web adaptable e instalable para coordinar la música y el servicio de una comunidad: repertorio, eventos, asignaciones, grupos, Biblia y proyección. La marca visible es NEUMA; se conservan los nombres técnicos `neuma-music` y `NEUMA_*` en algunos archivos para no romper el servicio y las variables ya configuradas en Render.
+Aplicación web adaptable e instalable para coordinar la música y el servicio de una comunidad: repertorio, eventos, asignaciones, grupos, Biblia y proyección. La marca visible es NEUMA, con identidad visual de fondo negro, wordmark rojo y monograma N rojo; se conservan los nombres técnicos `neuma-music` y `NEUMA_*` en algunos archivos para no romper el servicio y las variables ya configuradas en Render.
 
 ## Ejecutar una vista local
 
@@ -18,12 +18,13 @@ La vista local es solo una demo; sus datos no se comparten con otros celulares. 
 ## Funciones
 
 - Inicio con versículo y tareas compartidas, próximo evento/setlist y acceso a ajustes.
-- Cancionero con búsqueda, favoritos, tono, BPM, cejilla personal, transposición, notación americana/latina y exportación a PDF mediante imprimir/guardar del navegador. El lector inmersivo organiza cada sección en tarjetas oscuras, coloca acordes sobre las palabras correspondientes y ofrece accesos rápidos por sección.
+- Cancionero con búsqueda, favoritos, tono, BPM, cejilla personal, transposición (incluye acceso rápido para bajar dos semitonos), notación americana/latina y exportación a PDF. El lector permite editar la letra y quitar/corregir acordes; si una canción está en setlists, su tono elegido se actualiza en ellos.
 - Importación de canciones pegando texto autorizado. El analizador reconoce metadatos, acordes escritos en una línea aparte, etiquetas de secciones y acordes entre corchetes; deja una vista previa editable antes de guardar. Permite conservar la URL de referencia.
 - La búsqueda de canciones abre resultados externos. **No descarga ni extrae automáticamente letras o acordes de otras páginas.** Pega solo material que tengas permiso de usar.
 - Eventos con ensayos y setlist; cada canción se puede abrir en el lector con acordes, tono, cejilla y notación. Puestos editables para Banda, Voces, Multimedia y Bienvenida.
-- Grupos comunitarios de Oración, Discipulado y Clases; conserva los grupos de servicio para asignar roles en eventos. Chat persistente con envío, selección/copiar texto y enlaces clicables. Las videollamadas abren Freifunk Meet (Jitsi) en navegador, sin cuenta; es un servicio externo administrado por voluntarios.
-- Proyección a pantalla completa para canciones y pasajes, navegación por diapositivas e imagen de fondo local del dispositivo.
+- Grupos comunitarios de Oración, Discipulado y Clases; conserva los grupos de servicio para asignar roles en eventos. Chat persistente con envío y copia/selección de mensajes; el acceso está limitado a integrantes del grupo y administración. Compartir llamada publica el enlace en el chat y avisa a los integrantes dentro de la app. Las videollamadas abren Freifunk Meet en el navegador; cámara y micrófono dependen de permisos del dispositivo y del servicio externo.
+- Proyección a pantalla completa para canciones y pasajes, navegación por diapositivas e imagen de fondo general o individual por canción; las imágenes quedan guardadas en el dispositivo del proyector.
+- Tareas compartidas que administración y editores pueden eliminar.
 - Biblia con NVI como opción predeterminada y Reina-Valera 1909 (RVR1909) integrada localmente desde una fuente marcada de dominio público/CC0. Permite buscar palabras o referencias, copiar el texto y añadirlo a proyección. La RVR1960 no se incluye sin una licencia válida; para NVI se conserva la búsqueda externa y el pegado manual autorizado.
 - Invitaciones y roles de equipo para una comunidad de hasta 50 miembros.
 - Tema claro/oscuro, navegación móvil y acceso a Configuración.

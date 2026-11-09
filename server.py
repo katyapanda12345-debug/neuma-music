@@ -149,7 +149,7 @@ def init_db():
   CREATE TABLE IF NOT EXISTS team_members(team_id INTEGER NOT NULL,user_id INTEGER NOT NULL,church_id TEXT NOT NULL,role_on_team TEXT NOT NULL DEFAULT 'Integrante',joined_at INTEGER NOT NULL,PRIMARY KEY(team_id,user_id),FOREIGN KEY(team_id) REFERENCES teams(id),FOREIGN KEY(user_id) REFERENCES users(id));
   CREATE TABLE IF NOT EXISTS group_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,team_id INTEGER NOT NULL,church_id TEXT NOT NULL,user_id INTEGER NOT NULL,message TEXT NOT NULL,created_at INTEGER NOT NULL,FOREIGN KEY(team_id) REFERENCES teams(id),FOREIGN KEY(user_id) REFERENCES users(id));
   CREATE TABLE IF NOT EXISTS projection_items(id INTEGER PRIMARY KEY AUTOINCREMENT,church_id TEXT NOT NULL,item_type TEXT NOT NULL CHECK(item_type IN ('song','verse')),title TEXT NOT NULL,reference TEXT NOT NULL DEFAULT '',content TEXT NOT NULL DEFAULT '',source_id TEXT NOT NULL DEFAULT '',position INTEGER NOT NULL DEFAULT 0,created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,FOREIGN KEY(church_id) REFERENCES churches(id));
-  CREATE TABLE IF NOT EXISTS event_setlist_items(id INTEGER PRIMARY KEY AUTOINCREMENT,event_id INTEGER NOT NULL,church_id TEXT NOT NULL,song_id TEXT NOT NULL,position INTEGER NOT NULL,created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(event_id,song_id),FOREIGN KEY(event_id) REFERENCES events(id));
+  CREATE TABLE IF NOT EXISTS event_setlist_items(id INTEGER PRIMARY KEY AUTOINCREMENT,event_id INTEGER NOT NULL,church_id TEXT NOT NULL,song_id TEXT NOT NULL,key_override TEXT NOT NULL DEFAULT '',position INTEGER NOT NULL,created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(event_id,song_id),FOREIGN KEY(event_id) REFERENCES events(id));
   CREATE TABLE IF NOT EXISTS church_settings(church_id TEXT PRIMARY KEY,verse_text TEXT NOT NULL,verse_reference TEXT NOT NULL,verse_image TEXT NOT NULL DEFAULT '',updated_by INTEGER,updated_at INTEGER NOT NULL,FOREIGN KEY(church_id) REFERENCES churches(id));
   CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY AUTOINCREMENT,church_id TEXT NOT NULL,title TEXT NOT NULL,details TEXT NOT NULL DEFAULT '',due_at TEXT NOT NULL DEFAULT '',assigned_to INTEGER,completed INTEGER NOT NULL DEFAULT 0,created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,FOREIGN KEY(church_id) REFERENCES churches(id),FOREIGN KEY(assigned_to) REFERENCES users(id));
   CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT,church_id TEXT NOT NULL,user_id INTEGER NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL DEFAULT '',link TEXT NOT NULL DEFAULT '',created_by INTEGER,created_at INTEGER NOT NULL,read_at INTEGER,FOREIGN KEY(church_id) REFERENCES churches(id),FOREIGN KEY(user_id) REFERENCES users(id));
@@ -165,6 +165,10 @@ def init_db():
   if 'call_room' not in team_cols:c.execute("ALTER TABLE teams ADD COLUMN call_room TEXT NOT NULL DEFAULT ''")
   event_cols={row[1] for row in c.execute('PRAGMA table_info(events)').fetchall()} if not DATABASE_URL else {'parent_event_id'}
   if 'parent_event_id' not in event_cols:c.execute('ALTER TABLE events ADD COLUMN parent_event_id INTEGER')
+  if DATABASE_URL:c.execute("ALTER TABLE event_setlist_items ADD COLUMN IF NOT EXISTS key_override TEXT NOT NULL DEFAULT ''")
+  else:
+   setlist_cols={row[1] for row in c.execute('PRAGMA table_info(event_setlist_items)').fetchall()}
+   if 'key_override' not in setlist_cols:c.execute("ALTER TABLE event_setlist_items ADD COLUMN key_override TEXT NOT NULL DEFAULT ''")
   c.execute('INSERT OR IGNORE INTO churches(id,name) VALUES(?,?)',('vida-nueva',CHURCH_NAME))
   user=c.execute('SELECT id FROM users WHERE email=?',(DEMO_EMAIL,)).fetchone()
   if not user:
@@ -339,8 +343,8 @@ class Handler(SimpleHTTPRequestHandler):
     with conn() as c:
      ev=c.execute('SELECT id FROM events WHERE id=? AND church_id=?',(eid,u['church_id'])).fetchone()
      if not ev:return self.send_json(404,{'error':'Evento no encontrado'})
-     rows=c.execute('SELECT i.id item_id,i.position,s.id,s.title,s.artist,s.key,s.bpm,s.structure,s.lyrics FROM event_setlist_items i JOIN songs s ON s.church_id=i.church_id AND s.id=i.song_id WHERE i.event_id=? AND i.church_id=? ORDER BY i.position',(eid,u['church_id'])).fetchall()
-    return self.send_json(200,{'items':[{'id':r['item_id'],'position':r['position'],'song':{'id':r['id'],'title':r['title'],'artist':r['artist'],'key':r['key'],'bpm':r['bpm'],'structure':r['structure'],'lyrics':r['lyrics']}} for r in rows]})
+     rows=c.execute('SELECT i.id item_id,i.position,i.key_override,s.id,s.title,s.artist,s.key,s.bpm,s.structure,s.lyrics FROM event_setlist_items i JOIN songs s ON s.church_id=i.church_id AND s.id=i.song_id WHERE i.event_id=? AND i.church_id=? ORDER BY i.position',(eid,u['church_id'])).fetchall()
+    return self.send_json(200,{'items':[{'id':r['item_id'],'position':r['position'],'song':{'id':r['id'],'title':r['title'],'artist':r['artist'],'key':r['key_override'] or r['key'],'base_key':r['key'],'key_override':r['key_override'],'bpm':r['bpm'],'structure':r['structure'],'lyrics':r['lyrics']}} for r in rows]})
    if path.startswith('/api/events/') and path.endswith('/roles'):
     try:eid=int(path.split('/')[-2])
     except:return self.send_json(400,{'error':'Evento inválido'})
@@ -705,6 +709,20 @@ class Handler(SimpleHTTPRequestHandler):
    _,u=a
    with conn() as c:c.execute('UPDATE notifications SET read_at=? WHERE church_id=? AND user_id=? AND read_at IS NULL',(int(time.time()),u['church_id'],u['id']))
    return self.send_json(200,{'ok':True})
+  if path.startswith('/api/songs/') and path.endswith('/setlist-key'):
+   a=self.auth()
+   if not a:return self.send_json(401,{'error':'Inicia sesión'})
+   _,u=a
+   if u['role'] not in ('admin','editor'):return self.send_json(403,{'error':'Solo una persona editora puede cambiar el tono compartido del setlist'})
+   parts=path.strip('/').split('/')
+   if len(parts)!=4:return self.send_json(400,{'error':'Canción inválida'})
+   song_id=urllib.parse.unquote(parts[2])[:80];key=str(data.get('key','')).strip()
+   if key not in {'C','C#','D','D#','E','F','F#','G','G#','A','A#','B'}:return self.send_json(400,{'error':'Tonalidad inválida'})
+   with conn() as c:
+    if not c.execute('SELECT 1 FROM songs WHERE church_id=? AND id=?',(u['church_id'],song_id)).fetchone():return self.send_json(404,{'error':'Canción no encontrada'})
+    count=c.execute('SELECT COUNT(*) n FROM event_setlist_items WHERE church_id=? AND song_id=?',(u['church_id'],song_id)).fetchone()['n']
+    c.execute('UPDATE event_setlist_items SET key_override=? WHERE church_id=? AND song_id=?',(key,u['church_id'],song_id))
+   return self.send_json(200,{'ok':True,'key':key,'setlists_updated':count})
   if not path.startswith('/api/tasks/'):return self.send_json(404,{'error':'Ruta no encontrada'})
   a=self.auth()
   if not a:return self.send_json(401,{'error':'Inicia sesión'})
@@ -721,6 +739,14 @@ class Handler(SimpleHTTPRequestHandler):
   a=self.auth()
   if not a:return self.send_json(401,{'error':'Inicia sesión'})
   _,u=a
+  if path.startswith('/api/tasks/'):
+   if u['role'] not in ('admin','editor'):return self.send_json(403,{'error':'Tu rol no permite eliminar tareas'})
+   try:tid=int(path.rsplit('/',1)[1])
+   except:return self.send_json(400,{'error':'Tarea inválida'})
+   with conn() as c:
+    if not c.execute('SELECT 1 FROM tasks WHERE id=? AND church_id=?',(tid,u['church_id'])).fetchone():return self.send_json(404,{'error':'Tarea no encontrada'})
+    c.execute('DELETE FROM tasks WHERE id=? AND church_id=?',(tid,u['church_id']))
+   return self.send_json(200,{'ok':True})
   if path=='/api/push/subscribe':
    try:data=self.body_json();endpoint=str(data.get('endpoint',''))
    except Exception as e:return self.send_json(400,{'error':str(e)})
