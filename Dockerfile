@@ -3,6 +3,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY server.py neuma-music.html sw.js manifest.webmanifest icon.svg README.md ./
+COPY server.py neuma-music.html sw.js manifest.webmanifest icon.svg icon-192.png icon-512.png zayin-brand.jpg README.md ./
 EXPOSE 8000
 CMD ["python3", "server.py"]
