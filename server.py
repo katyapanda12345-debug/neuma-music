@@ -551,8 +551,16 @@ class Handler(SimpleHTTPRequestHandler):
    if not a:return self.send_json(401,{'error':'Inicia sesión'})
    _,u=a
    if u['role'] not in ('admin','editor'):return self.send_json(403,{'error':'Tu rol no permite gestionar equipos'})
-   try:tid=int(path.split('/')[3]);member_id=int(data.get('user_id'))
-   except:return self.send_json(400,{'error':'Equipo o miembro inválido'})
+   parts=path.strip('/').split('/')
+   try:
+    if len(parts)!=4 or parts[0]!='api' or parts[1]!='teams' or parts[3]!='members':raise ValueError('ruta')
+    tid=int(parts[2])
+   except:return self.send_json(400,{'error':'No se pudo identificar el grupo. Cierra y vuelve a abrirlo.'})
+   raw_member=data.get('user_id',data.get('member_id',data.get('id')))
+   if isinstance(raw_member,dict):raw_member=raw_member.get('id',raw_member.get('user_id'))
+   try:member_id=int(str(raw_member).strip())
+   except:return self.send_json(400,{'error':'No se pudo identificar a la persona seleccionada. Actualiza la lista de integrantes e inténtalo de nuevo.'})
+   if member_id<1:return self.send_json(400,{'error':'Selecciona una persona válida.'})
    role=str(data.get('role','Integrante')).strip()[:80] or 'Integrante'
    with conn() as c:
     if not c.execute('SELECT 1 FROM teams WHERE id=? AND church_id=?',(tid,u['church_id'])).fetchone():return self.send_json(404,{'error':'Equipo no encontrado'})
