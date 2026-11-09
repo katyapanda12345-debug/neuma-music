@@ -2,7 +2,7 @@
 """ZAYIN phase 2 demo server: tenant-scoped SQLite songbook + sessions."""
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
-import sqlite3, json, os, secrets, hashlib, hmac, time, urllib.parse, mimetypes, datetime, threading, re
+import sqlite3, json, os, secrets, hashlib, hmac, time, urllib.parse, mimetypes, datetime, threading, re, gzip, unicodedata
 
 ROOT=Path(__file__).resolve().parent
 DATABASE_URL=os.environ.get('DATABASE_URL','').strip()
@@ -23,6 +23,33 @@ DEMO_EMAIL=os.environ.get('NEUMA_ADMIN_EMAIL','admin@zayin.local' if DEMO_MODE e
 DEMO_PASSWORD=os.environ.get('NEUMA_ADMIN_PASSWORD','NeumaDemo2026!' if DEMO_MODE else '')
 CHURCH_NAME=os.environ.get('NEUMA_CHURCH_NAME','Iglesia Vida Nueva').strip()
 ADMIN_NAME=os.environ.get('NEUMA_ADMIN_NAME','Daniela Martínez').strip()
+_BIBLE_RVR1909=None
+_BIBLE_RVR1909_LOCK=threading.Lock()
+def bible_text_key(value):
+ return ''.join(ch for ch in unicodedata.normalize('NFD',str(value or '').casefold()) if not unicodedata.combining(ch) and ch.isalnum())
+def load_bible_rvr1909():
+ global _BIBLE_RVR1909
+ if _BIBLE_RVR1909 is None:
+  with _BIBLE_RVR1909_LOCK:
+   if _BIBLE_RVR1909 is None:
+    path=ROOT/'bible_data'/'rv1909.json.gz'
+    with gzip.open(path,'rt',encoding='utf-8') as f:_BIBLE_RVR1909=json.load(f)
+ return _BIBLE_RVR1909
+
+def parse_bible_verse_selection(raw,total):
+ if not str(raw or '').strip():return list(range(1,total+1))
+ chosen=[]
+ for part in str(raw).split(','):
+  m=re.fullmatch(r'\s*(\d+)(?:\s*-\s*(\d+))?\s*',part)
+  if not m:raise ValueError('Versículos inválidos. Usa formatos como 1-5 o 1,3,5.')
+  start=int(m.group(1));end=int(m.group(2) or start)
+  if start<1 or end<start or end>total:raise ValueError(f'El capítulo tiene {total} versículos; revisa el rango.')
+  if end-start>59:raise ValueError('Selecciona hasta 60 versículos por consulta.')
+  chosen.extend(range(start,end+1))
+ chosen=list(dict.fromkeys(chosen))
+ if len(chosen)>60:raise ValueError('Selecciona hasta 60 versículos por consulta.')
+ return chosen
+
 SEED=[
  (1,'A Dios sea la gloria','Miel San Marcos','G',72,'Intro · Verso · Coro · Puente','[Verso]\n[G]Señor, mi Dios, al contemplar los cielos\n[C]El firmamento y las estrellas mil\n[G]Al oír tu voz en los potentes truenos\n[D]Y ver brillar el sol en su cenit\n\n[Coro]\n[G]A Dios sea la gloria, a Dios sea la gloria\n[C]A Dios sea la gloria por lo que hizo en mí\n[G]Con su sangre me ha salvado, su poder me ha transformado\n[D]A Dios sea la gloria por lo que hizo en mí',1),
  (2,'Bueno es Dios','Christine D’Clario','D',68,'Intro · Verso · Coro · Puente','[Verso]\n[D]En la oscuridad, tu luz me guiará\n[A]Tu amor nunca falla, siempre permanecerá\n\n[Coro]\n[G]Bueno es Dios, bueno es Dios\n[D]Tu fidelidad me alcanzará\n[A]Bueno es Dios, bueno es Dios\n[G]Por siempre cantaré de tu amor',0),
@@ -146,9 +173,10 @@ def init_db():
    if not DEMO_MODE:c.execute('UPDATE users SET password_hash=? WHERE id=?',(hash_pw(DEMO_PASSWORD),uid))
   c.execute('INSERT OR IGNORE INTO memberships(user_id,church_id,role) VALUES(?,?,?)',(uid,'vida-nueva','admin'))
   if DEMO_MODE:
-   for team_name,team_desc in [('Banda','Instrumentistas y dirección musical'),('Voces','Voces principales y coros'),('Multimedia','Audio, letras y video'),('Bienvenida','Recepción y servicio')]:c.execute("INSERT OR IGNORE INTO teams(church_id,name,description,category,call_room,created_at) VALUES(?,?,?,'Servicio',?,?)",('vida-nueva',team_name,team_desc,'zayin-'+secrets.token_urlsafe(18),int(time.time())))
-   for group_name,category,description in [('Círculo de oración','Oración','Comparte motivos de oración y acompáñense durante la semana.'),('Discipulado inicial','Discipulado','Crezcan juntos en la fe y conversen sobre la Palabra.'),('Clase bíblica','Clases','Aprendizaje y estudio bíblico en comunidad.')]:c.execute('INSERT OR IGNORE INTO teams(church_id,name,description,category,call_room,created_at) VALUES(?,?,?,?,?,?)',('vida-nueva',group_name,description,category,'zayin-'+secrets.token_urlsafe(18),int(time.time())))
-   for t in c.execute("SELECT id FROM teams WHERE call_room='' OR call_room IS NULL",()).fetchall():c.execute('UPDATE teams SET call_room=? WHERE id=?',('zayin-'+secrets.token_urlsafe(18),t['id']))
+   for team_name,team_desc in [('Banda','Instrumentistas y dirección musical'),('Voces','Voces principales y coros'),('Multimedia','Audio, letras y video'),('Bienvenida','Recepción y servicio')]:c.execute("INSERT OR IGNORE INTO teams(church_id,name,description,category,call_room,created_at) VALUES(?,?,?,'Servicio',?,?)",('vida-nueva',team_name,team_desc,'zayin-'+secrets.token_hex(12),int(time.time())))
+   for group_name,category,description in [('Círculo de oración','Oración','Comparte motivos de oración y acompáñense durante la semana.'),('Discipulado inicial','Discipulado','Crezcan juntos en la fe y conversen sobre la Palabra.'),('Clase bíblica','Clases','Aprendizaje y estudio bíblico en comunidad.')]:c.execute('INSERT OR IGNORE INTO teams(church_id,name,description,category,call_room,created_at) VALUES(?,?,?,?,?,?)',('vida-nueva',group_name,description,category,'zayin-'+secrets.token_hex(12),int(time.time())))
+   for t in c.execute("SELECT id,call_room FROM teams",()).fetchall():
+    if not t['call_room'] or not re.fullmatch(r'[A-Za-z0-9-]{8,80}',t['call_room']):c.execute('UPDATE teams SET call_room=? WHERE id=?',('zayin-'+secrets.token_hex(12),t['id']))
    if not c.execute('SELECT 1 FROM songs WHERE church_id=? LIMIT 1',('vida-nueva',)).fetchone():
     for x in SEED: c.execute('INSERT INTO songs(church_id,id,title,artist,key,bpm,structure,lyrics,fav,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',('vida-nueva',str(x[0]),*x[1:],int(time.time())))
    if not c.execute('SELECT 1 FROM events WHERE church_id=? LIMIT 1',('vida-nueva',)).fetchone():
@@ -243,6 +271,40 @@ class Handler(SimpleHTTPRequestHandler):
     _,u=a; return self.send_json(200,{'user':{'id':u['id'],'email':u['email'],'name':u['display_name'],'role':u['role']},'church':{'id':u['church_id'],'name':u['church_name']}})
    if not a: return self.send_json(401,{'error':'Inicia sesión'})
    _,u=a
+   if path.startswith('/api/bible/rvr1909/'):
+    try:data=load_bible_rvr1909()
+    except Exception:return self.send_json(503,{'error':'No está disponible el texto local RVR1909.'})
+    books=data['books'];by_name={bible_text_key(b['name']):b for b in books}
+    by_name.update({bible_text_key(b.get('source_name','')):b for b in books})
+    query=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+    if path=='/api/bible/rvr1909/passage':
+     book_name=(query.get('book') or [''])[0];book=by_name.get(bible_text_key(book_name))
+     if not book:return self.send_json(404,{'error':'No encontramos ese libro en RVR1909.'})
+     try:chapter=int((query.get('chapter') or ['1'])[0])
+     except:return self.send_json(400,{'error':'Capítulo inválido.'})
+     if chapter<1 or chapter>len(book['chapters']):return self.send_json(404,{'error':'Ese capítulo no existe.'})
+     chapter_data=book['chapters'][chapter-1]
+     try:nums=parse_bible_verse_selection((query.get('verses') or [''])[0],len(chapter_data))
+     except ValueError as e:return self.send_json(400,{'error':str(e)})
+     verses=[{'number':n,'text':chapter_data[n-1]} for n in nums if chapter_data[n-1]]
+     selected=(query.get('verses') or [''])[0].strip();reference=book['name']+' '+str(chapter)+(':'+selected if selected else '')
+     text='\n'.join(str(v['number'])+'. '+v['text'] for v in verses)
+     return self.send_json(200,{'version':'RVR1909','reference':reference,'verses':verses,'text':text})
+    if path=='/api/bible/rvr1909/search':
+     term=(query.get('q') or [''])[0].strip()[:80];needle=bible_text_key(term)
+     if len(needle)<2:return self.send_json(400,{'error':'Escribe al menos dos letras para buscar.'})
+     hits=[]
+     for book in books:
+      for ci,chapter_data in enumerate(book['chapters'],1):
+       for vi,text in enumerate(chapter_data,1):
+        if needle in bible_text_key(text):
+         reference=book['name']+' '+str(ci)+':'+str(vi)
+         hits.append({'reference':reference,'book':book['name'],'chapter':ci,'verse':vi,'text':text})
+         if len(hits)>=25:break
+       if len(hits)>=25:break
+      if len(hits)>=25:break
+     return self.send_json(200,{'version':'RVR1909','query':term,'results':hits,'limit':25})
+    return self.send_json(404,{'error':'Ruta bíblica no encontrada.'})
    if path=='/api/push/public-key':return self.send_json(200,{'public_key':VAPID_PUBLIC_KEY,'available':push_ready()})
    if path=='/api/push/status':
     with conn() as c:r=c.execute('SELECT 1 FROM push_subscriptions WHERE user_id=? AND church_id=? LIMIT 1',(u['id'],u['church_id'])).fetchone()
@@ -418,7 +480,7 @@ class Handler(SimpleHTTPRequestHandler):
     if not team:return self.send_json(404,{'error':'Grupo no encontrado'})
     allowed=u['role'] in ('admin','editor') or c.execute('SELECT 1 FROM team_members WHERE team_id=? AND user_id=? AND church_id=?',(tid,u['id'],u['church_id'])).fetchone()
     if not allowed:return self.send_json(403,{'error':'Solo los integrantes del grupo pueden enviar el enlace'})
-    link='https://meet.jit.si/'+team['call_room']
+    link='https://meet.ffmuc.net/'+team['call_room']
     message='Videollamada del grupo '+team['name']+': '+link
     cur=c.execute('INSERT INTO group_messages(team_id,church_id,user_id,message,created_at) VALUES(?,?,?,?,?)',(tid,u['church_id'],u['id'],message,int(time.time())))
     members=c.execute('SELECT user_id FROM team_members WHERE team_id=? AND church_id=?',(tid,u['church_id'])).fetchall()
@@ -447,7 +509,7 @@ class Handler(SimpleHTTPRequestHandler):
    name=str(data.get('name','')).strip()[:80];description=str(data.get('description','')).strip()[:300];category=str(data.get('category','Oración')).strip()
    if category not in ('Oración','Discipulado','Clases','Servicio'):return self.send_json(400,{'error':'Elige una categoría válida'})
    if not name:return self.send_json(400,{'error':'Escribe un nombre para el grupo'})
-   call_room='zayin-'+secrets.token_urlsafe(20)
+   call_room='zayin-'+secrets.token_hex(12)
    try:
     with conn() as c:cur=c.execute('INSERT INTO teams(church_id,name,description,category,call_room,created_at) VALUES(?,?,?,?,?,?)',(u['church_id'],name,description,category,call_room,int(time.time())));tid=cur.lastrowid
    except DB_INTEGRITY_ERRORS:return self.send_json(409,{'error':'Ya existe un grupo con ese nombre'})

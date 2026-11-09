@@ -18,12 +18,12 @@ La vista local es solo una demo; sus datos no se comparten con otros celulares. 
 ## Funciones
 
 - Inicio con versículo y tareas compartidas, próximo evento/setlist y acceso a ajustes.
-- Cancionero con búsqueda, favoritos, tono, BPM, cejilla personal, transposición, notación americana/latina y exportación a PDF mediante imprimir/guardar del navegador.
+- Cancionero con búsqueda, favoritos, tono, BPM, cejilla personal, transposición, notación americana/latina y exportación a PDF mediante imprimir/guardar del navegador. El lector inmersivo organiza cada sección en tarjetas oscuras, coloca acordes sobre las palabras correspondientes y ofrece accesos rápidos por sección.
 - Importación de canciones pegando texto autorizado. El analizador reconoce metadatos, acordes escritos en una línea aparte, etiquetas de secciones y acordes entre corchetes; deja una vista previa editable antes de guardar. Permite conservar la URL de referencia.
 - La búsqueda de canciones abre resultados externos. **No descarga ni extrae automáticamente letras o acordes de otras páginas.** Pega solo material que tengas permiso de usar.
 - Eventos con ensayos, setlist y puestos editables para Banda, Voces, Multimedia y Bienvenida.
-- Grupos comunitarios de Oración, Discipulado y Clases; conserva los grupos de servicio para asignar roles en eventos. Chat y enlace de videollamada por grupo.
-- Biblia con NVI como referencia por defecto, búsqueda y herramientas de proyección. Usa textos bíblicos conforme a la licencia aplicable.
+- Grupos comunitarios de Oración, Discipulado y Clases; conserva los grupos de servicio para asignar roles en eventos. Chat de texto persistente y enlaces clicables por grupo. Las videollamadas abren Freifunk Meet (Jitsi) en navegador, sin cuenta; es un servicio externo administrado por voluntarios.
+- Biblia con NVI como opción predeterminada y Reina-Valera 1909 (RVR1909) integrada localmente desde una fuente marcada de dominio público/CC0. Permite buscar palabras o referencias, copiar el texto y añadirlo a proyección. La RVR1960 no se incluye sin una licencia válida; para NVI se conserva la búsqueda externa y el pegado manual autorizado.
 - Invitaciones y roles de equipo para una comunidad de hasta 50 miembros.
 - Tema claro/oscuro, navegación móvil y acceso a Configuración.
 - Avisos persistentes dentro de la app. Las notificaciones del teléfono requieren HTTPS, VAPID y permiso por dispositivo; no se habilitan por el simple hecho de desplegar.
@@ -35,7 +35,7 @@ El proyecto se publicó anteriormente en Render y la URL pública existente es `
 
 Para actualizar el despliegue existente:
 
-1. Sustituye en la rama `main` del repositorio los archivos por los de este paquete, incluyendo `server.py`, `neuma-music.html`, `sw.js`, `manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png`, `zayin-brand.jpg` y `Dockerfile`.
+1. Sustituye en la rama `main` del repositorio los archivos por los de este paquete, incluyendo `server.py`, `neuma-music.html`, `sw.js`, `manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png`, `zayin-brand.jpg`, `Dockerfile` y el directorio `bible_data/`.
 2. Conserva `render.yaml` y las variables privadas existentes de Render, en especial `DATABASE_URL` y las credenciales de administración. No pegues secretos en GitHub ni en el chat.
 3. Render debe iniciar un nuevo despliegue desde el mismo repositorio. Espera a que figure **Live** y después abre la URL pública. En una URL gratuita puede tardar hasta cerca de un minuto en despertar tras inactividad.
 4. Comprueba acceso, navegación, Canciones y el guardado de una canción de prueba. El primer acceso debe mostrar el formulario; si el servidor aún está despertando, espera y vuelve a intentar iniciar sesión.
