@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ZAYIN phase 2 demo server: tenant-scoped SQLite songbook + sessions."""
+"""NEUMA phase 2 demo server: tenant-scoped SQLite songbook + sessions."""
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 import sqlite3, json, os, secrets, hashlib, hmac, time, urllib.parse, mimetypes, datetime, threading, re, gzip, unicodedata
@@ -17,9 +17,9 @@ SESSION_TTL=int(os.environ.get('SESSION_TTL_HOURS','168'))*3600
 VAPID_PUBLIC_KEY=os.environ.get('VAPID_PUBLIC_KEY','').strip()
 VAPID_PRIVATE_KEY_FILE=os.environ.get('VAPID_PRIVATE_KEY_FILE','').strip()
 VAPID_PRIVATE_KEY=os.environ.get('VAPID_PRIVATE_KEY','').replace('\\n','\n').strip()
-VAPID_SUBJECT=os.environ.get('VAPID_SUBJECT','mailto:admin@zayin.local').strip()
+VAPID_SUBJECT=os.environ.get('VAPID_SUBJECT','mailto:admin@neuma.local').strip()
 DEMO_MODE=os.environ.get('NEUMA_DEMO_MODE','1').strip().lower() in ('1','true','yes','on')
-DEMO_EMAIL=os.environ.get('NEUMA_ADMIN_EMAIL','admin@zayin.local' if DEMO_MODE else '').strip().lower()
+DEMO_EMAIL=os.environ.get('NEUMA_ADMIN_EMAIL','admin@neuma.local' if DEMO_MODE else '').strip().lower()
 DEMO_PASSWORD=os.environ.get('NEUMA_ADMIN_PASSWORD','NeumaDemo2026!' if DEMO_MODE else '')
 CHURCH_NAME=os.environ.get('NEUMA_CHURCH_NAME','Iglesia Vida Nueva').strip()
 ADMIN_NAME=os.environ.get('NEUMA_ADMIN_NAME','Daniela Martínez').strip()
@@ -174,10 +174,10 @@ def init_db():
    if not DEMO_MODE:c.execute('UPDATE users SET password_hash=? WHERE id=?',(hash_pw(DEMO_PASSWORD),uid))
   c.execute('INSERT OR IGNORE INTO memberships(user_id,church_id,role) VALUES(?,?,?)',(uid,'vida-nueva','admin'))
   if DEMO_MODE:
-   for team_name,team_desc in [('Banda','Instrumentistas y dirección musical'),('Voces','Voces principales y coros'),('Multimedia','Audio, letras y video'),('Bienvenida','Recepción y servicio')]:c.execute("INSERT OR IGNORE INTO teams(church_id,name,description,category,call_room,created_at) VALUES(?,?,?,'Servicio',?,?)",('vida-nueva',team_name,team_desc,'zayin-'+secrets.token_hex(12),int(time.time())))
-   for group_name,category,description in [('Círculo de oración','Oración','Comparte motivos de oración y acompáñense durante la semana.'),('Discipulado inicial','Discipulado','Crezcan juntos en la fe y conversen sobre la Palabra.'),('Clase bíblica','Clases','Aprendizaje y estudio bíblico en comunidad.')]:c.execute('INSERT OR IGNORE INTO teams(church_id,name,description,category,call_room,created_at) VALUES(?,?,?,?,?,?)',('vida-nueva',group_name,description,category,'zayin-'+secrets.token_hex(12),int(time.time())))
+   for team_name,team_desc in [('Banda','Instrumentistas y dirección musical'),('Voces','Voces principales y coros'),('Multimedia','Audio, letras y video'),('Bienvenida','Recepción y servicio')]:c.execute("INSERT OR IGNORE INTO teams(church_id,name,description,category,call_room,created_at) VALUES(?,?,?,'Servicio',?,?)",('vida-nueva',team_name,team_desc,'neuma-'+secrets.token_hex(12),int(time.time())))
+   for group_name,category,description in [('Círculo de oración','Oración','Comparte motivos de oración y acompáñense durante la semana.'),('Discipulado inicial','Discipulado','Crezcan juntos en la fe y conversen sobre la Palabra.'),('Clase bíblica','Clases','Aprendizaje y estudio bíblico en comunidad.')]:c.execute('INSERT OR IGNORE INTO teams(church_id,name,description,category,call_room,created_at) VALUES(?,?,?,?,?,?)',('vida-nueva',group_name,description,category,'neuma-'+secrets.token_hex(12),int(time.time())))
    for t in c.execute("SELECT id,call_room FROM teams",()).fetchall():
-    if not t['call_room'] or not re.fullmatch(r'[A-Za-z0-9-]{8,80}',t['call_room']):c.execute('UPDATE teams SET call_room=? WHERE id=?',('zayin-'+secrets.token_hex(12),t['id']))
+    if not t['call_room'] or not re.fullmatch(r'[A-Za-z0-9-]{8,80}',t['call_room']):c.execute('UPDATE teams SET call_room=? WHERE id=?',('neuma-'+secrets.token_hex(12),t['id']))
    if not c.execute('SELECT 1 FROM songs WHERE church_id=? LIMIT 1',('vida-nueva',)).fetchone():
     for x in SEED: c.execute('INSERT INTO songs(church_id,id,title,artist,key,bpm,structure,lyrics,fav,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',('vida-nueva',str(x[0]),*x[1:],int(time.time())))
    if not c.execute('SELECT 1 FROM events WHERE church_id=? LIMIT 1',('vida-nueva',)).fetchone():
@@ -393,7 +393,7 @@ class Handler(SimpleHTTPRequestHandler):
     return self.send_json(200,{'invites':[{'id':r['id'],'role':r['role'],'created_at':r['created_at'],'expires_at':r['expires_at'],'max_uses':r['max_uses'],'uses':r['uses'],'revoked':bool(r['revoked'])} for r in rows]})
    return self.send_json(404,{'error':'Ruta no encontrada'})
   if path=='/':self.path='/neuma-music.html';path='/neuma-music.html'
-  if path not in ('/neuma-music.html','/sw.js','/manifest.webmanifest','/icon.svg','/icon-192.png','/icon-512.png','/zayin-brand.jpg'):return self.send_error(404,'Not found')
+  if path not in ('/neuma-music.html','/sw.js','/manifest.webmanifest','/icon.svg','/icon-192.png','/icon-512.png','/neuma-brand.jpg'):return self.send_error(404,'Not found')
   return super().do_GET()
  def do_POST(self):
   path=urllib.parse.urlparse(self.path).path
@@ -510,7 +510,7 @@ class Handler(SimpleHTTPRequestHandler):
    name=str(data.get('name','')).strip()[:80];description=str(data.get('description','')).strip()[:300];category=str(data.get('category','Oración')).strip()
    if category not in ('Oración','Discipulado','Clases','Servicio'):return self.send_json(400,{'error':'Elige una categoría válida'})
    if not name:return self.send_json(400,{'error':'Escribe un nombre para el grupo'})
-   call_room='zayin-'+secrets.token_hex(12)
+   call_room='neuma-'+secrets.token_hex(12)
    try:
     with conn() as c:cur=c.execute('INSERT INTO teams(church_id,name,description,category,call_room,created_at) VALUES(?,?,?,?,?,?)',(u['church_id'],name,description,category,call_room,int(time.time())));tid=cur.lastrowid
    except DB_INTEGRITY_ERRORS:return self.send_json(409,{'error':'Ya existe un grupo con ese nombre'})
@@ -625,7 +625,7 @@ class Handler(SimpleHTTPRequestHandler):
     count=c.execute('SELECT COUNT(*) n FROM memberships WHERE church_id=?',(u['church_id'],)).fetchone()['n']
     open_inv=c.execute('SELECT COUNT(*) n FROM invites WHERE church_id=? AND revoked=0 AND expires_at>? AND uses<max_uses',(u['church_id'],int(time.time()))).fetchone()['n']
     if count+open_inv>=50:return self.send_json(400,{'error':'No hay espacios disponibles para más invitaciones.'})
-    code='ZAYIN-'+secrets.token_hex(3).upper();now=int(time.time());expires=now+days*86400
+    code='NEUMA-'+secrets.token_hex(3).upper();now=int(time.time());expires=now+days*86400
     cur=c.execute('INSERT INTO invites(church_id,code_hash,role,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?)',(u['church_id'],hashlib.sha256(code.encode()).hexdigest(),role,u['id'],now,expires))
     invite_id=cur.lastrowid
    return self.send_json(201,{'id':invite_id,'code':code,'role':role,'expires_at':expires})
@@ -764,14 +764,14 @@ class Handler(SimpleHTTPRequestHandler):
  def do_HEAD(self):
   path=urllib.parse.urlparse(self.path).path
   if path=='/':self.path='/neuma-music.html';path='/neuma-music.html'
-  if path not in ('/neuma-music.html','/sw.js','/manifest.webmanifest','/icon.svg','/icon-192.png','/icon-512.png','/zayin-brand.jpg'):return self.send_error(404,'Not found')
+  if path not in ('/neuma-music.html','/sw.js','/manifest.webmanifest','/icon.svg','/icon-192.png','/icon-512.png','/neuma-brand.jpg'):return self.send_error(404,'Not found')
   return super().do_HEAD()
 
 def main():
  init_db(); host='0.0.0.0'; port=int(os.environ.get('PORT','8000'))
  driver='PostgreSQL' if DATABASE_URL else 'SQLite'
- print(f'ZAYIN on http://{host}:{port} · database: {driver}')
+ print(f'NEUMA on http://{host}:{port} · database: {driver}')
  if DEMO_MODE:print(f'Demo login: {DEMO_EMAIL} / {DEMO_PASSWORD}')
- else:print('ZAYIN production mode: demo credentials hidden; persistent database and sessions enabled.')
+ else:print('NEUMA production mode: demo credentials hidden; persistent database and sessions enabled.')
  ThreadingHTTPServer((host,port),Handler).serve_forever()
 if __name__=='__main__': main()
