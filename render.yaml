@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: neuma-music
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/config
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: NEUMA_DEMO_MODE
+        value: "0"
+      - key: NEUMA_ADMIN_NAME
+        sync: false
+      - key: NEUMA_ADMIN_EMAIL
+        sync: false
+      - key: NEUMA_ADMIN_PASSWORD
+        sync: false
+      - key: NEUMA_CHURCH_NAME
+        sync: false
+      - key: SESSION_TTL_HOURS
+        value: "168"
+      - key: COOKIE_SECURE
+        value: "1"

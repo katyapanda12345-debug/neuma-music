@@ -1,0 +1,33 @@
+services:
+  neuma:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8000"
+      NEUMA_DB_PATH: /data/neuma.sqlite3
+      VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid-private.pem
+    expose:
+      - "8000"
+    volumes:
+      - neuma_data:/data
+      - ./secrets:/run/secrets:ro
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - neuma
+volumes:
+  neuma_data:
+  caddy_data:
+  caddy_config:
