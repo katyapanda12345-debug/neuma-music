@@ -35,7 +35,7 @@ El proyecto se publicó anteriormente en Render y la URL pública existente es `
 
 Para actualizar el despliegue existente:
 
-1. Sustituye en la rama `main` del repositorio los archivos por los de este paquete, incluyendo `server.py`, `neuma-music.html`, `sw.js`, `manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png`, `zayin-brand.jpg`, `Dockerfile` y el directorio `bible_data/`.
+1. Sustituye en la rama `main` del repositorio los archivos por los de este paquete, incluyendo `server.py`, `neuma-music.html`, `sw.js`, `manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png`, `zayin-brand.jpg`, `Dockerfile` y el archivos `rv1909.json.gz` y `LICENSE-RVR1909.md` en la raíz del repositorio (no dentro de una carpeta).
 2. Conserva `render.yaml` y las variables privadas existentes de Render, en especial `DATABASE_URL` y las credenciales de administración. No pegues secretos en GitHub ni en el chat.
 3. Render debe iniciar un nuevo despliegue desde el mismo repositorio. Espera a que figure **Live** y después abre la URL pública. En una URL gratuita puede tardar hasta cerca de un minuto en despertar tras inactividad.
 4. Comprueba acceso, navegación, Canciones y el guardado de una canción de prueba. El primer acceso debe mostrar el formulario; si el servidor aún está despertando, espera y vuelve a intentar iniciar sesión.

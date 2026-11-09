@@ -4,6 +4,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY server.py neuma-music.html sw.js manifest.webmanifest icon.svg icon-192.png icon-512.png zayin-brand.jpg README.md ./
-COPY bible_data/ ./bible_data/
+COPY rv1909.json.gz ./
 EXPOSE 8000
 CMD ["python3", "server.py"]

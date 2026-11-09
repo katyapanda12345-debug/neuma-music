@@ -32,7 +32,8 @@ def load_bible_rvr1909():
  if _BIBLE_RVR1909 is None:
   with _BIBLE_RVR1909_LOCK:
    if _BIBLE_RVR1909 is None:
-    path=ROOT/'bible_data'/'rv1909.json.gz'
+    path=ROOT/'rv1909.json.gz'
+    if not path.exists():path=ROOT/'bible_data'/'rv1909.json.gz'
     with gzip.open(path,'rt',encoding='utf-8') as f:_BIBLE_RVR1909=json.load(f)
  return _BIBLE_RVR1909
 
