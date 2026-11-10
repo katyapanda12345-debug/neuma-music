@@ -246,7 +246,9 @@ class Handler(SimpleHTTPRequestHandler):
   self.end_headers(); self.wfile.write(body)
  def body_json(self):
   n=int(self.headers.get('Content-Length','0'))
-  if n>1_000_000: raise ValueError('Solicitud demasiado grande')
+  path=urllib.parse.urlparse(self.path).path
+  limit=5_000_000 if path=='/api/verse' else 1_000_000
+  if n>limit: raise ValueError('La solicitud supera el límite permitido')
   return json.loads(self.rfile.read(n) or b'{}')
  def cookie_header(self,sid,max_age):
   secure=os.environ.get('COOKIE_SECURE','').lower() in ('1','true','yes','on') or self.headers.get('X-Forwarded-Proto','').lower()=='https'
@@ -453,7 +455,7 @@ class Handler(SimpleHTTPRequestHandler):
    _,u=a
    if u['role']!='admin':return self.send_json(403,{'error':'Solo la administradora principal puede elegir el versículo del día'})
    text=str(data.get('text','')).strip()[:5000];reference=str(data.get('reference','')).strip()[:120];image=str(data.get('image',''))
-   if len(image)>3_500_000 or (image and not image.startswith(('data:image/png;base64,','data:image/jpeg;base64,','data:image/webp;base64,'))):return self.send_json(400,{'error':'La imagen debe ser PNG, JPG o WebP y pesar menos de 2.5 MB.'})
+   if len(image)>3_900_000 or (image and not image.startswith(('data:image/png;base64,','data:image/jpeg;base64,','data:image/webp;base64,'))):return self.send_json(400,{'error':'La imagen debe ser PNG, JPG o WebP; se comprime y debe quedar debajo de 3 MB.'})
    if not text or not reference:return self.send_json(400,{'error':'Escribe el versículo y su referencia.'})
    with conn() as c:c.execute('INSERT INTO church_settings(church_id,verse_text,verse_reference,verse_image,updated_by,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(church_id) DO UPDATE SET verse_text=excluded.verse_text,verse_reference=excluded.verse_reference,verse_image=excluded.verse_image,updated_by=excluded.updated_by,updated_at=excluded.updated_at',(u['church_id'],text,reference,image,u['id'],int(time.time())))
    return self.send_json(200,{'ok':True})
