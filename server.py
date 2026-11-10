@@ -2,7 +2,7 @@
 """NEUMA phase 2 demo server: tenant-scoped SQLite songbook + sessions."""
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
-import sqlite3, json, os, secrets, hashlib, hmac, time, urllib.parse, mimetypes, datetime, threading, re, gzip, unicodedata
+import sqlite3, json, os, secrets, hashlib, hmac, time, urllib.parse, urllib.request, urllib.error, mimetypes, datetime, threading, re, gzip, unicodedata
 
 ROOT=Path(__file__).resolve().parent
 DATABASE_URL=os.environ.get('DATABASE_URL','').strip()
@@ -437,6 +437,36 @@ class Handler(SimpleHTTPRequestHandler):
    with conn() as c: u=c.execute('SELECT id,password_hash FROM users WHERE email=?',(email,)).fetchone()
    if not u or not verify_pw(password,u['password_hash']): return self.send_json(401,{'error':'Correo o contraseña incorrectos'})
    return self.issue_session(u['id'],200)
+  if path=='/api/link-metadata':
+   a=self.auth()
+   if not a:return self.send_json(401,{'error':'Inicia sesión'})
+   raw=str(data.get('url','')).strip()[:2000]
+   try: parsed=urllib.parse.urlparse(raw)
+   except Exception:return self.send_json(400,{'error':'Enlace inválido'})
+   host=(parsed.hostname or '').lower();pathpart=parsed.path or ''
+   youtube=host in ('youtube.com','www.youtube.com','m.youtube.com','youtu.be') and (host=='youtu.be' or pathpart.startswith(('/watch','/shorts/','/embed/','/live/')))
+   spotify=host in ('open.spotify.com','www.open.spotify.com') and re.match(r'^/(track|album|playlist|episode|show)/[A-Za-z0-9]+(?:/|$)',pathpart)
+   if parsed.scheme!='https' or not (youtube or spotify):return self.send_json(400,{'error':'Pega un enlace HTTPS directo de una canción de YouTube o Spotify.'})
+   endpoint='https://www.youtube.com/oembed?'+urllib.parse.urlencode({'url':raw,'format':'json'}) if youtube else 'https://open.spotify.com/oembed?'+urllib.parse.urlencode({'url':raw})
+   try:
+    req=urllib.request.Request(endpoint,headers={'User-Agent':'NEUMA/1.0 (music metadata lookup)'})
+    with urllib.request.urlopen(req,timeout=8) as response: metadata=json.loads(response.read(512000).decode('utf-8'))
+    title=str(metadata.get('title','')).strip()[:300];creator=str(metadata.get('author_name','')).strip()[:200]
+    if spotify and not creator:
+     item=re.match(r'^/(track|album|playlist|episode|show)/([A-Za-z0-9]+)',pathpart)
+     if item:
+      try:
+       page_req=urllib.request.Request(f'https://open.spotify.com/embed/{item.group(1)}/{item.group(2)}',headers={'User-Agent':'Mozilla/5.0 (compatible; NEUMA metadata lookup)'})
+       with urllib.request.urlopen(page_req,timeout=8) as page_response: page=page_response.read(1_000_000).decode('utf-8','ignore')
+       embedded=re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',page,re.S)
+       if embedded:
+        page_data=json.loads(embedded.group(1));entity=page_data.get('props',{}).get('pageProps',{}).get('state',{}).get('data',{}).get('entity',{})
+        names=[str(a.get('name','')).strip() for a in entity.get('artists',[]) if isinstance(a,dict) and a.get('name')]
+        creator=', '.join(names)[:200]
+      except Exception:pass
+    if not title:return self.send_json(422,{'error':'La plataforma no devolvió un título. Revisa que el enlace sea público y válido.'})
+    return self.send_json(200,{'provider':'YouTube' if youtube else 'Spotify','title':title,'artist':creator,'creator_label':'Canal' if youtube else 'Artista'})
+   except (urllib.error.URLError,TimeoutError,ValueError,json.JSONDecodeError) as e:return self.send_json(422,{'error':'No se pudo consultar ese enlace. Comprueba que sea público y vuelve a intentarlo.'})
   if path=='/api/push/subscribe':
    a=self.auth()
    if not a:return self.send_json(401,{'error':'Inicia sesión'})
@@ -759,6 +789,17 @@ class Handler(SimpleHTTPRequestHandler):
   a=self.auth()
   if not a:return self.send_json(401,{'error':'Inicia sesión'})
   _,u=a
+  if path.startswith('/api/songs/'):
+   if u['role'] not in ('admin','editor'):return self.send_json(403,{'error':'Tu rol no permite eliminar canciones'})
+   song_id=urllib.parse.unquote(path.rsplit('/',1)[1])[:80]
+   if not song_id:return self.send_json(400,{'error':'Canción inválida'})
+   with conn() as c:
+    found=c.execute('SELECT 1 FROM songs WHERE church_id=? AND id=?',(u['church_id'],song_id)).fetchone()
+    if not found:return self.send_json(404,{'error':'Canción no encontrada'})
+    c.execute('DELETE FROM event_setlist_items WHERE church_id=? AND song_id=?',(u['church_id'],song_id))
+    c.execute("DELETE FROM projection_items WHERE church_id=? AND item_type='song' AND source_id=?",(u['church_id'],song_id))
+    c.execute('DELETE FROM songs WHERE church_id=? AND id=?',(u['church_id'],song_id))
+   return self.send_json(200,{'ok':True,'deleted':song_id})
   if path.startswith('/api/tasks/'):
    if u['role'] not in ('admin','editor'):return self.send_json(403,{'error':'Tu rol no permite eliminar tareas'})
    try:tid=int(path.rsplit('/',1)[1])
