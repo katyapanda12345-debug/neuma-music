@@ -501,23 +501,6 @@ class Handler(SimpleHTTPRequestHandler):
     code='NEUMA-'+secrets.token_hex(3).upper();now=int(time.time());expires=now+7*86400
     cur=c.execute('INSERT INTO invites(church_id,code_hash,role,created_by,created_at,expires_at,team_id) VALUES(?,?,?,?,?,?,?)',(u['church_id'],hashlib.sha256(code.encode()).hexdigest(),'viewer',u['id'],now,expires,tid))
    return self.send_json(201,{'id':cur.lastrowid,'code':code,'role':'viewer','team_id':tid,'team_name':team['name'],'expires_at':expires})
-  if path.startswith('/api/teams/') and path.endswith('/call-link'):
-   a=self.auth()
-   if not a:return self.send_json(401,{'error':'Inicia sesión'})
-   _,u=a
-   try:tid=int(path.split('/')[3])
-   except:return self.send_json(400,{'error':'Grupo inválido'})
-   with conn() as c:
-    team=c.execute('SELECT name,call_room FROM teams WHERE id=? AND church_id=?',(tid,u['church_id'])).fetchone()
-    if not team:return self.send_json(404,{'error':'Grupo no encontrado'})
-    allowed=u['role'] in ('admin','editor') or c.execute('SELECT 1 FROM team_members WHERE team_id=? AND user_id=? AND church_id=?',(tid,u['id'],u['church_id'])).fetchone()
-    if not allowed:return self.send_json(403,{'error':'Solo los integrantes del grupo pueden enviar el enlace'})
-    link='https://meet.ffmuc.net/'+team['call_room']
-    message='Videollamada del grupo '+team['name']+': '+link
-    cur=c.execute('INSERT INTO group_messages(team_id,church_id,user_id,message,created_at) VALUES(?,?,?,?,?)',(tid,u['church_id'],u['id'],message,int(time.time())))
-    members=c.execute('SELECT user_id FROM team_members WHERE team_id=? AND church_id=?',(tid,u['church_id'])).fetchall()
-    for m in members:add_notification(c,u['church_id'],m['user_id'],'video_link','Enlace de videollamada',f'Se compartió una llamada para el grupo {team['name']}.',link,u['id'])
-   return self.send_json(200,{'ok':True,'link':link,'message_id':cur.lastrowid})
   if path.startswith('/api/teams/') and path.endswith('/messages'):
    a=self.auth()
    if not a:return self.send_json(401,{'error':'Inicia sesión'})
