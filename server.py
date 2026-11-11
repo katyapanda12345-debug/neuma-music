@@ -25,6 +25,31 @@ CHURCH_NAME=os.environ.get('NEUMA_CHURCH_NAME','Iglesia Vida Nueva').strip()
 ADMIN_NAME=os.environ.get('NEUMA_ADMIN_NAME','Daniela Martínez').strip()
 _BIBLE_RVR1909=None
 _BIBLE_RVR1909_LOCK=threading.Lock()
+_WORSHIPCOMMONS_CACHE={'at':0,'songs':[]}
+_WORSHIPCOMMONS_LOCK=threading.Lock()
+def worshipcommons_catalog():
+ now=time.time()
+ if _WORSHIPCOMMONS_CACHE['songs'] and now-_WORSHIPCOMMONS_CACHE['at']<900:return _WORSHIPCOMMONS_CACHE['songs']
+ with _WORSHIPCOMMONS_LOCK:
+  now=time.time()
+  if _WORSHIPCOMMONS_CACHE['songs'] and now-_WORSHIPCOMMONS_CACHE['at']<900:return _WORSHIPCOMMONS_CACHE['songs']
+  req=urllib.request.Request('https://api.churchapps.org/commons/songs',headers={'User-Agent':'NEUMA/1.0 (licensed worship song lookup)'})
+  with urllib.request.urlopen(req,timeout=12) as response:payload=response.read(2_000_001)
+  if len(payload)>2_000_000:raise ValueError('El catálogo excedió el tamaño permitido.')
+  songs=json.loads(payload.decode('utf-8'))
+  if not isinstance(songs,list):raise ValueError('Respuesta inválida del catálogo.')
+  _WORSHIPCOMMONS_CACHE.update({'at':now,'songs':songs})
+  return songs
+
+def worshipcommons_song_url(song):
+ package=str(song.get('packageDir') or '').rstrip('/').split('/')[-1]
+ if package and re.fullmatch(r'[A-Za-z0-9._-]{3,180}',package):slug=package
+ else:
+  title=unicodedata.normalize('NFKD',str(song.get('title') or '')).encode('ascii','ignore').decode('ascii').lower()
+  slug=re.sub(r'[^a-z0-9]+','-',title).strip('-') or 'song'
+  slug += '-'+str(song.get('id',''))
+ return 'https://worshipcommons.org/songs/'+urllib.parse.quote(slug,safe='-._~')
+
 def bible_text_key(value):
  return ''.join(ch for ch in unicodedata.normalize('NFD',str(value or '').casefold()) if not unicodedata.combining(ch) and ch.isalnum())
 def load_bible_rvr1909():
@@ -140,7 +165,7 @@ def init_db():
   c.executescript('''CREATE TABLE IF NOT EXISTS churches(id TEXT PRIMARY KEY,name TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,display_name TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS memberships(user_id INTEGER NOT NULL,church_id TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('admin','editor','viewer')),PRIMARY KEY(user_id,church_id),FOREIGN KEY(user_id) REFERENCES users(id),FOREIGN KEY(church_id) REFERENCES churches(id));
-  CREATE TABLE IF NOT EXISTS songs(church_id TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,artist TEXT NOT NULL,key TEXT NOT NULL,bpm INTEGER NOT NULL,structure TEXT NOT NULL,lyrics TEXT NOT NULL,source_url TEXT NOT NULL DEFAULT '',fav INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,PRIMARY KEY(church_id,id),FOREIGN KEY(church_id) REFERENCES churches(id));
+  CREATE TABLE IF NOT EXISTS songs(church_id TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,artist TEXT NOT NULL,key TEXT NOT NULL,bpm INTEGER NOT NULL,structure TEXT NOT NULL,lyrics TEXT NOT NULL,source_url TEXT NOT NULL DEFAULT '',time_signature TEXT NOT NULL DEFAULT '',fav INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,PRIMARY KEY(church_id,id),FOREIGN KEY(church_id) REFERENCES churches(id));
   CREATE TABLE IF NOT EXISTS invites(id INTEGER PRIMARY KEY AUTOINCREMENT,church_id TEXT NOT NULL,code_hash TEXT NOT NULL UNIQUE,role TEXT NOT NULL CHECK(role IN ('editor','viewer')),created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,max_uses INTEGER NOT NULL DEFAULT 1,uses INTEGER NOT NULL DEFAULT 0,revoked INTEGER NOT NULL DEFAULT 0,team_id INTEGER,FOREIGN KEY(church_id) REFERENCES churches(id));
   CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,church_id TEXT NOT NULL,title TEXT NOT NULL,event_date TEXT NOT NULL,details TEXT NOT NULL DEFAULT '',event_type TEXT NOT NULL,created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,parent_event_id INTEGER,FOREIGN KEY(church_id) REFERENCES churches(id));
   CREATE TABLE IF NOT EXISTS event_assignments(event_id INTEGER NOT NULL,user_id INTEGER NOT NULL,church_id TEXT NOT NULL,role_on_event TEXT NOT NULL DEFAULT 'Participante',PRIMARY KEY(event_id,user_id),FOREIGN KEY(event_id) REFERENCES events(id),FOREIGN KEY(user_id) REFERENCES users(id));
@@ -161,9 +186,12 @@ def init_db():
   else:
    invite_cols={row[1] for row in c.execute('PRAGMA table_info(invites)').fetchall()}
    if 'team_id' not in invite_cols:c.execute('ALTER TABLE invites ADD COLUMN team_id INTEGER')
-  if DATABASE_URL:c.execute("ALTER TABLE songs ADD COLUMN IF NOT EXISTS source_url TEXT NOT NULL DEFAULT ''")
-  song_cols={row[1] for row in c.execute('PRAGMA table_info(songs)').fetchall()} if not DATABASE_URL else {'source_url'}
+  if DATABASE_URL:
+   c.execute("ALTER TABLE songs ADD COLUMN IF NOT EXISTS source_url TEXT NOT NULL DEFAULT ''")
+   c.execute("ALTER TABLE songs ADD COLUMN IF NOT EXISTS time_signature TEXT NOT NULL DEFAULT ''")
+  song_cols={row[1] for row in c.execute('PRAGMA table_info(songs)').fetchall()} if not DATABASE_URL else {'source_url','time_signature'}
   if 'source_url' not in song_cols:c.execute("ALTER TABLE songs ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
+  if 'time_signature' not in song_cols:c.execute("ALTER TABLE songs ADD COLUMN time_signature TEXT NOT NULL DEFAULT ''")
   team_cols={row[1] for row in c.execute('PRAGMA table_info(teams)').fetchall()} if not DATABASE_URL else {'category','call_room'}
   if 'category' not in team_cols:c.execute("ALTER TABLE teams ADD COLUMN category TEXT NOT NULL DEFAULT 'Servicio'")
   if 'call_room' not in team_cols:c.execute("ALTER TABLE teams ADD COLUMN call_room TEXT NOT NULL DEFAULT ''")
@@ -224,7 +252,7 @@ def add_notification(c,church_id,user_id,kind,title,body,link,created_by):
  try:threading.Thread(target=send_push_to_user,args=(int(user_id),{'title':title,'body':body,'link':link}),daemon=True).start()
  except Exception:pass
 
-def song_obj(r): return {'id':r['id'],'title':r['title'],'artist':r['artist'],'key':r['key'],'bpm':r['bpm'],'structure':r['structure'],'lyrics':r['lyrics'],'source_url':r['source_url'] if 'source_url' in r.keys() else '', 'fav':bool(r['fav'])}
+def song_obj(r): return {'id':r['id'],'title':r['title'],'artist':r['artist'],'key':r['key'],'bpm':r['bpm'],'time_signature':r['time_signature'] if 'time_signature' in r.keys() else '', 'structure':r['structure'],'lyrics':r['lyrics'],'source_url':r['source_url'] if 'source_url' in r.keys() else '', 'fav':bool(r['fav'])}
 
 def event_obj(r, assigned=None):
  try: dt=datetime.datetime.fromisoformat(r['event_date'])
@@ -282,7 +310,43 @@ class Handler(SimpleHTTPRequestHandler):
     _,u=a; return self.send_json(200,{'user':{'id':u['id'],'email':u['email'],'name':u['display_name'],'role':u['role']},'church':{'id':u['church_id'],'name':u['church_name']}})
    if not a: return self.send_json(401,{'error':'Inicia sesión'})
    _,u=a
-   if path.startswith('/api/bible/rvr1909/'):
+   if path=='/api/worshipcommons/search':
+    query=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+    term=str((query.get('q') or [''])[0]).strip()[:100];needle=bible_text_key(term)
+    if len(needle)<2:return self.send_json(400,{'error':'Escribe al menos dos letras para buscar.'})
+    language=str((query.get('lang') or ['es'])[0]).lower()
+    if language not in ('es','en','all'):language='es'
+    try:
+     catalog=worshipcommons_catalog();matches=[]
+     for song in catalog:
+      if song.get('license') not in ('PD','WC') or not song.get('hasChords'):continue
+      lang=str(song.get('language') or '')
+      if language=='es' and lang.casefold() not in ('spanish','español','es'):continue
+      if language=='en' and lang.casefold() not in ('english','inglés','en'):continue
+      title=str(song.get('title') or '');writer=str(song.get('writer') or '');first=str(song.get('firstLine') or '')
+      hay=bible_text_key(' '.join((title,writer,first,str(song.get('themes') or ''))))
+      if needle not in hay:continue
+      rank=(0 if bible_text_key(title)==needle else 1 if bible_text_key(title).startswith(needle) else 2 if needle in bible_text_key(writer) else 3)
+      matches.append((rank,song))
+     matches.sort(key=lambda x:(x[0],str(x[1].get('title') or '').casefold()))
+     results=[]
+     for _,song in matches[:30]:
+      results.append({'id':str(song.get('id') or ''),'title':str(song.get('title') or ''),'writer':str(song.get('writer') or ''),'year':song.get('year'),'language':str(song.get('language') or ''),'license':song.get('license'),'key':str(song.get('songKey') or ''),'bpm':song.get('bpm'),'meter':str(song.get('meter') or ''),'url':worshipcommons_song_url(song)})
+     return self.send_json(200,{'results':results,'count':len(matches),'licenses':['PD','WC'],'source':'WorshipCommons'})
+    except Exception:return self.send_json(502,{'error':'No se pudo consultar WorshipCommons ahora. Intenta de nuevo en un momento.'})
+   if path=='/api/worshipcommons/song':
+    query=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query);song_id=str((query.get('id') or [''])[0])
+    if not re.fullmatch(r'[A-Za-z0-9_-]{5,40}',song_id):return self.send_json(400,{'error':'Canción inválida.'})
+    try:
+     song=next((item for item in worshipcommons_catalog() if str(item.get('id') or '')==song_id),None)
+     if not song:return self.send_json(404,{'error':'No se encontró esa canción en WorshipCommons.'})
+     if song.get('license') not in ('PD','WC') or not song.get('hasChords'):return self.send_json(403,{'error':'Esta canción no tiene una licencia compatible o una fuente de acordes disponible.'})
+     req=urllib.request.Request('https://api.churchapps.org/commons/songs/'+urllib.parse.quote(song_id,safe='')+'/chordpro',headers={'User-Agent':'NEUMA/1.0 (licensed worship song lookup)'})
+     with urllib.request.urlopen(req,timeout=12) as response:chordpro=response.read(120_001).decode('utf-8')
+     if len(chordpro)>120_000:return self.send_json(502,{'error':'La partitura supera el tamaño que NEUMA puede importar.'})
+     return self.send_json(200,{'id':song_id,'title':str(song.get('title') or ''),'writer':str(song.get('writer') or ''),'language':str(song.get('language') or ''),'license':song.get('license'),'key':str(song.get('songKey') or 'C'),'bpm':song.get('bpm') or 72,'meter':str(song.get('meter') or ''),'url':worshipcommons_song_url(song),'chordpro':chordpro})
+    except Exception:return self.send_json(502,{'error':'No se pudo obtener la letra y los acordes autorizados. Intenta de nuevo.'})
+   if path.startswith('/api/bible/rvr1909/'): 
     try:data=load_bible_rvr1909()
     except Exception:return self.send_json(503,{'error':'No está disponible el texto local RVR1909.'})
     books=data['books'];by_name={bible_text_key(b['name']):b for b in books}
@@ -743,10 +807,12 @@ class Handler(SimpleHTTPRequestHandler):
    raw_url=str(s.get('source_url','')).strip()[:1000]
    parsed_url=urllib.parse.urlparse(raw_url)
    source_url=raw_url if parsed_url.scheme in ('http','https') and parsed_url.netloc else ''
-   accepted.append((u['church_id'],sid,title,str(s.get('artist','Artista desconocido')).strip()[:180],str(s.get('key','C'))[:12],max(1,min(400,int(s.get('bpm') or 72))),str(s.get('structure','Verso · Coro'))[:500],str(s.get('lyrics',''))[:30000],source_url,int(bool(s.get('fav'))),now))
+   meter=str(s.get('time_signature','')).strip()[:12]
+   if not re.fullmatch(r'\d{1,2}/\d{1,2}',meter):meter=''
+   accepted.append((u['church_id'],sid,title,str(s.get('artist','Artista desconocido')).strip()[:180],str(s.get('key','C'))[:12],max(1,min(400,int(s.get('bpm') or 72))),str(s.get('structure','Verso · Coro'))[:500],str(s.get('lyrics',''))[:30000],source_url,meter,int(bool(s.get('fav'))),now))
   try:
    with conn() as c:
-    c.executemany('INSERT INTO songs(church_id,id,title,artist,key,bpm,structure,lyrics,source_url,fav,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(church_id,id) DO UPDATE SET title=excluded.title,artist=excluded.artist,key=excluded.key,bpm=excluded.bpm,structure=excluded.structure,lyrics=excluded.lyrics,source_url=excluded.source_url,fav=excluded.fav,updated_at=excluded.updated_at',accepted)
+    c.executemany('INSERT INTO songs(church_id,id,title,artist,key,bpm,structure,lyrics,source_url,time_signature,fav,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(church_id,id) DO UPDATE SET title=excluded.title,artist=excluded.artist,key=excluded.key,bpm=excluded.bpm,time_signature=excluded.time_signature,structure=excluded.structure,lyrics=excluded.lyrics,source_url=excluded.source_url,fav=excluded.fav,updated_at=excluded.updated_at',accepted)
   except Exception as e: return self.send_json(400,{'error':'No se pudo guardar el repertorio: '+str(e)})
   return self.send_json(200,{'ok':True,'saved':len(accepted)})
  def do_PATCH(self):
@@ -767,7 +833,7 @@ class Handler(SimpleHTTPRequestHandler):
    parts=path.strip('/').split('/')
    if len(parts)!=4:return self.send_json(400,{'error':'Canción inválida'})
    song_id=urllib.parse.unquote(parts[2])[:80];key=str(data.get('key','')).strip()
-   if key not in {'C','C#','D','D#','E','F','F#','G','G#','A','A#','B'}:return self.send_json(400,{'error':'Tonalidad inválida'})
+   if not re.fullmatch(r'[A-G](?:#|b)?m?',key):return self.send_json(400,{'error':'Tonalidad inválida'})
    with conn() as c:
     if not c.execute('SELECT 1 FROM songs WHERE church_id=? AND id=?',(u['church_id'],song_id)).fetchone():return self.send_json(404,{'error':'Canción no encontrada'})
     count=c.execute('SELECT COUNT(*) n FROM event_setlist_items WHERE church_id=? AND song_id=?',(u['church_id'],song_id)).fetchone()['n']
