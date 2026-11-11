@@ -25,31 +25,6 @@ CHURCH_NAME=os.environ.get('NEUMA_CHURCH_NAME','Iglesia Vida Nueva').strip()
 ADMIN_NAME=os.environ.get('NEUMA_ADMIN_NAME','Daniela Martínez').strip()
 _BIBLE_RVR1909=None
 _BIBLE_RVR1909_LOCK=threading.Lock()
-_WORSHIPCOMMONS_CACHE={'at':0,'songs':[]}
-_WORSHIPCOMMONS_LOCK=threading.Lock()
-def worshipcommons_catalog():
- now=time.time()
- if _WORSHIPCOMMONS_CACHE['songs'] and now-_WORSHIPCOMMONS_CACHE['at']<900:return _WORSHIPCOMMONS_CACHE['songs']
- with _WORSHIPCOMMONS_LOCK:
-  now=time.time()
-  if _WORSHIPCOMMONS_CACHE['songs'] and now-_WORSHIPCOMMONS_CACHE['at']<900:return _WORSHIPCOMMONS_CACHE['songs']
-  req=urllib.request.Request('https://api.churchapps.org/commons/songs',headers={'User-Agent':'NEUMA/1.0 (licensed worship song lookup)'})
-  with urllib.request.urlopen(req,timeout=12) as response:payload=response.read(2_000_001)
-  if len(payload)>2_000_000:raise ValueError('El catálogo excedió el tamaño permitido.')
-  songs=json.loads(payload.decode('utf-8'))
-  if not isinstance(songs,list):raise ValueError('Respuesta inválida del catálogo.')
-  _WORSHIPCOMMONS_CACHE.update({'at':now,'songs':songs})
-  return songs
-
-def worshipcommons_song_url(song):
- package=str(song.get('packageDir') or '').rstrip('/').split('/')[-1]
- if package and re.fullmatch(r'[A-Za-z0-9._-]{3,180}',package):slug=package
- else:
-  title=unicodedata.normalize('NFKD',str(song.get('title') or '')).encode('ascii','ignore').decode('ascii').lower()
-  slug=re.sub(r'[^a-z0-9]+','-',title).strip('-') or 'song'
-  slug += '-'+str(song.get('id',''))
- return 'https://worshipcommons.org/songs/'+urllib.parse.quote(slug,safe='-._~')
-
 def bible_text_key(value):
  return ''.join(ch for ch in unicodedata.normalize('NFD',str(value or '').casefold()) if not unicodedata.combining(ch) and ch.isalnum())
 def load_bible_rvr1909():
@@ -310,42 +285,6 @@ class Handler(SimpleHTTPRequestHandler):
     _,u=a; return self.send_json(200,{'user':{'id':u['id'],'email':u['email'],'name':u['display_name'],'role':u['role']},'church':{'id':u['church_id'],'name':u['church_name']}})
    if not a: return self.send_json(401,{'error':'Inicia sesión'})
    _,u=a
-   if path=='/api/worshipcommons/search':
-    query=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-    term=str((query.get('q') or [''])[0]).strip()[:100];needle=bible_text_key(term)
-    if len(needle)<2:return self.send_json(400,{'error':'Escribe al menos dos letras para buscar.'})
-    language=str((query.get('lang') or ['es'])[0]).lower()
-    if language not in ('es','en','all'):language='es'
-    try:
-     catalog=worshipcommons_catalog();matches=[]
-     for song in catalog:
-      if song.get('license') not in ('PD','WC') or not song.get('hasChords'):continue
-      lang=str(song.get('language') or '')
-      if language=='es' and lang.casefold() not in ('spanish','español','es'):continue
-      if language=='en' and lang.casefold() not in ('english','inglés','en'):continue
-      title=str(song.get('title') or '');writer=str(song.get('writer') or '');first=str(song.get('firstLine') or '')
-      hay=bible_text_key(' '.join((title,writer,first,str(song.get('themes') or ''))))
-      if needle not in hay:continue
-      rank=(0 if bible_text_key(title)==needle else 1 if bible_text_key(title).startswith(needle) else 2 if needle in bible_text_key(writer) else 3)
-      matches.append((rank,song))
-     matches.sort(key=lambda x:(x[0],str(x[1].get('title') or '').casefold()))
-     results=[]
-     for _,song in matches[:30]:
-      results.append({'id':str(song.get('id') or ''),'title':str(song.get('title') or ''),'writer':str(song.get('writer') or ''),'year':song.get('year'),'language':str(song.get('language') or ''),'license':song.get('license'),'key':str(song.get('songKey') or ''),'bpm':song.get('bpm'),'meter':str(song.get('meter') or ''),'url':worshipcommons_song_url(song)})
-     return self.send_json(200,{'results':results,'count':len(matches),'licenses':['PD','WC'],'source':'WorshipCommons'})
-    except Exception:return self.send_json(502,{'error':'No se pudo consultar WorshipCommons ahora. Intenta de nuevo en un momento.'})
-   if path=='/api/worshipcommons/song':
-    query=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query);song_id=str((query.get('id') or [''])[0])
-    if not re.fullmatch(r'[A-Za-z0-9_-]{5,40}',song_id):return self.send_json(400,{'error':'Canción inválida.'})
-    try:
-     song=next((item for item in worshipcommons_catalog() if str(item.get('id') or '')==song_id),None)
-     if not song:return self.send_json(404,{'error':'No se encontró esa canción en WorshipCommons.'})
-     if song.get('license') not in ('PD','WC') or not song.get('hasChords'):return self.send_json(403,{'error':'Esta canción no tiene una licencia compatible o una fuente de acordes disponible.'})
-     req=urllib.request.Request('https://api.churchapps.org/commons/songs/'+urllib.parse.quote(song_id,safe='')+'/chordpro',headers={'User-Agent':'NEUMA/1.0 (licensed worship song lookup)'})
-     with urllib.request.urlopen(req,timeout=12) as response:chordpro=response.read(120_001).decode('utf-8')
-     if len(chordpro)>120_000:return self.send_json(502,{'error':'La partitura supera el tamaño que NEUMA puede importar.'})
-     return self.send_json(200,{'id':song_id,'title':str(song.get('title') or ''),'writer':str(song.get('writer') or ''),'language':str(song.get('language') or ''),'license':song.get('license'),'key':str(song.get('songKey') or 'C'),'bpm':song.get('bpm') or 72,'meter':str(song.get('meter') or ''),'url':worshipcommons_song_url(song),'chordpro':chordpro})
-    except Exception:return self.send_json(502,{'error':'No se pudo obtener la letra y los acordes autorizados. Intenta de nuevo.'})
    if path.startswith('/api/bible/rvr1909/'): 
     try:data=load_bible_rvr1909()
     except Exception:return self.send_json(503,{'error':'No está disponible el texto local RVR1909.'})
