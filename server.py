@@ -518,7 +518,9 @@ class Handler(SimpleHTTPRequestHandler):
    _,u=a
    if u['role']!='admin':return self.send_json(403,{'error':'Solo la administradora principal puede elegir el versículo del día'})
    text=str(data.get('text','')).strip()[:5000];reference=str(data.get('reference','')).strip()[:120];image=str(data.get('image',''))
-   if len(image)>3_900_000 or (image and not image.startswith(('data:image/png;base64,','data:image/jpeg;base64,','data:image/webp;base64,'))):return self.send_json(400,{'error':'La imagen debe ser PNG, JPG o WebP; se comprime y debe quedar debajo de 3 MB.'})
+   verse_presets={'/projection-soft-slate.jpg','/projection-soft-sand.jpg','/projection-soft-forest.jpg'}
+   image_is_data=image.startswith(('data:image/png;base64,','data:image/jpeg;base64,','data:image/webp;base64,'))
+   if (image and image not in verse_presets and not image_is_data) or (image_is_data and len(image)>3_900_000):return self.send_json(400,{'error':'Elige uno de los fondos integrados o una imagen PNG, JPG o WebP comprimida debajo de 3 MB.'})
    if not text or not reference:return self.send_json(400,{'error':'Escribe el versículo y su referencia.'})
    with conn() as c:c.execute('INSERT INTO church_settings(church_id,verse_text,verse_reference,verse_image,updated_by,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(church_id) DO UPDATE SET verse_text=excluded.verse_text,verse_reference=excluded.verse_reference,verse_image=excluded.verse_image,updated_by=excluded.updated_by,updated_at=excluded.updated_at',(u['church_id'],text,reference,image,u['id'],int(time.time())))
    return self.send_json(200,{'ok':True})

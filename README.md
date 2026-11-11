@@ -86,3 +86,10 @@ No se ha publicado ni sincronizado ningún cambio con Render/GitHub. Revisa lice
 - El lector de canciones coloca cada acorde sobre su posición de entrada usando una línea monoespaciada y conserva el espacio original; en pantallas pequeñas, la línea ancha se desplaza horizontalmente en vez de reacomodar los acordes sobre otra palabra.
 - En **Micrófono / Acordes y transcripción**, una persona editora puede abrir “Guardar acordes o canción” aun sin iniciar el micrófono. Basta con ingresar título y progresión; letra y audio son opcionales. El contenido se guarda en el repertorio compartido mediante la API de canciones.
 - El chat de grupo admite tanto grabar una nota de voz como adjuntar un archivo de audio compatible desde el teléfono (máximo 90 segundos y 1.5 MB), además de reproducir los audios recibidos.
+
+### Biblia, fondos y análisis (v28)
+
+- Se quitaron los controles de fondo del lector de **Canciones**; la personalización de fondos queda en **Proyección** y en la tarjeta del versículo diario.
+- En **Biblia** se agregó un panel para seleccionar el texto consultado como versículo diario, guardar la referencia y elegir un fondo predeterminado o una imagen propia. Los resultados RVR1909 cargan el texto directamente y permiten usarlo como versículo con un toque. NVI continúa sujeto a la licencia: se consulta fuera de la app y solo se guarda texto que el usuario tenga autorización de usar.
+- Se corrigió el API para aceptar las rutas de los fondos predeterminados del versículo; antes rechazaba esas rutas aunque la interfaz las ofrecía.
+- El análisis armónico ahora pondera contenido de bajos y armónicos, prueba más formas (incluidas séptimas y suspendidas) y exige varias lecturas estables. Las etiquetas indican coincidencia espectral, no porcentaje de exactitud. No es posible garantizar 90% de acierto universal con un micrófono y una mezcla de varios instrumentos.
