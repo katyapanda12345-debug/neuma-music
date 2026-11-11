@@ -93,3 +93,8 @@ No se ha publicado ni sincronizado ningún cambio con Render/GitHub. Revisa lice
 - En **Biblia** se agregó un panel para seleccionar el texto consultado como versículo diario, guardar la referencia y elegir un fondo predeterminado o una imagen propia. Los resultados RVR1909 cargan el texto directamente y permiten usarlo como versículo con un toque. NVI continúa sujeto a la licencia: se consulta fuera de la app y solo se guarda texto que el usuario tenga autorización de usar.
 - Se corrigió el API para aceptar las rutas de los fondos predeterminados del versículo; antes rechazaba esas rutas aunque la interfaz las ofrecía.
 - El análisis armónico ahora pondera contenido de bajos y armónicos, prueba más formas (incluidas séptimas y suspendidas) y exige varias lecturas estables. Las etiquetas indican coincidencia espectral, no porcentaje de exactitud. No es posible garantizar 90% de acierto universal con un micrófono y una mezcla de varios instrumentos.
+
+### Tonalidad y alineación de canciones (v29)
+
+- El lector alinea acordes y letra con una cuadrícula monoespaciada; cada acorde se posiciona directamente por celdas (`ch`) y en móvil la línea se desplaza en vez de reacomodarse. Así se evita depender de una multiplicación CSS que algunos navegadores móviles no interpretan igual.
+- Los formularios de canción ofrecen tonalidades mayores y menores (por ejemplo, B y Bm). La app sugiere la tonalidad por los acordes y, en el flujo de micrófono, también por el cromagrama/bajos del audio; la persona puede corregirla. Es una sugerencia, no una garantía de exactitud musical.
