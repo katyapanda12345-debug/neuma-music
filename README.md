@@ -98,3 +98,8 @@ No se ha publicado ni sincronizado ningún cambio con Render/GitHub. Revisa lice
 
 - El lector alinea acordes y letra con una cuadrícula monoespaciada; cada acorde se posiciona directamente por celdas (`ch`) y en móvil la línea se desplaza en vez de reacomodarse. Así se evita depender de una multiplicación CSS que algunos navegadores móviles no interpretan igual.
 - Los formularios de canción ofrecen tonalidades mayores y menores (por ejemplo, B y Bm). La app sugiere la tonalidad por los acordes y, en el flujo de micrófono, también por el cromagrama/bajos del audio; la persona puede corregirla. Es una sugerencia, no una garantía de exactitud musical.
+
+### Lector fijo y alta simplificada (v30)
+
+- Las líneas con acordes se renderizan como dos filas de una cuadrícula monoespaciada: acordes arriba y letra abajo. Cada acorde ocupa una columna fija; no se usa `left: calc(n * 1ch)` ni un ajuste dependiente de `ch` para sus posiciones. La línea ancha puede desplazarse horizontalmente en móvil sin reacomodar acordes.
+- El formulario único de alta por el botón `+` conserva por defecto la disposición/tonalidad original y permite pegar acordes y letra. Se retiraron el botón de importar separado y el botón de exportar PDF del lector, para dejar una sola acción de alta.
