@@ -72,3 +72,17 @@ La pantalla **Micrófono** usa el micrófono del dispositivo solo después de qu
 La transcripción usa la API de reconocimiento de voz que ofrezca el navegador (por ejemplo, Chrome/Edge en versiones compatibles), configurada para español de México. Puede requerir internet y el proveedor del navegador podría procesar el audio; transcribir canto con música de fondo no es fiable. Si el navegador no ofrece esa API, el análisis de acordes puede seguir funcionando sin transcripción. El texto solo permanece en la pantalla actual hasta que se cierre o se cambie de sección; no se guarda automáticamente en el repertorio. Se puede copiar manualmente, pero solo se debe almacenar o compartir si existe autorización para ello.
 
 El micrófono se detiene al salir de la pantalla, cerrar sesión o pulsar **Detener escucha**. La página no contiene enlaces a GetSongBPM, WorshipCommons ni otros buscadores externos.
+
+## Cambios recientes en el workspace (no publicados)
+
+- **Notas de voz en grupos:** las personas integrantes pueden grabar audios de hasta 90 segundos (máximo 1.5 MB) y reproducirlos en el chat. Se guardan en la base de datos del servidor y el audio se entrega solo a integrantes del grupo. Se requiere permiso de micrófono y navegador con HTTPS/MediaRecorder.
+- **Análisis en vivo:** la detección ahora promedia el espectro y compara formas de acordes mayores, menores, séptimos, suspendidos y disminuidos; muestra cambios estables como secuencia. Sigue siendo una estimación auditiva, no una transcripción musical certificada. Letra y acordes reconocidos pueden revisarse y guardarse en el repertorio; el formulario pide confirmar autorización para compartir el material.
+- **Fondos:** se incorporaron tres fondos tenues minimalistas (pizarra, arena y verde humo) como opciones con muestra visual antes de aplicarlas a la tarjeta del versículo, la proyección general, cada elemento o cada canción. La tarjeta del versículo ya no utiliza el degradado rojo. Los recursos se incluyen en el service worker y Dockerfile.
+
+No se ha publicado ni sincronizado ningún cambio con Render/GitHub. Revisa licencias y permisos antes de guardar o compartir letras y acordes.
+
+### Correcciones para acordes y audios (v27)
+
+- El lector de canciones coloca cada acorde sobre su posición de entrada usando una línea monoespaciada y conserva el espacio original; en pantallas pequeñas, la línea ancha se desplaza horizontalmente en vez de reacomodar los acordes sobre otra palabra.
+- En **Micrófono / Acordes y transcripción**, una persona editora puede abrir “Guardar acordes o canción” aun sin iniciar el micrófono. Basta con ingresar título y progresión; letra y audio son opcionales. El contenido se guarda en el repertorio compartido mediante la API de canciones.
+- El chat de grupo admite tanto grabar una nota de voz como adjuntar un archivo de audio compatible desde el teléfono (máximo 90 segundos y 1.5 MB), además de reproducir los audios recibidos.
