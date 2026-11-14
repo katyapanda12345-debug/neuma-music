@@ -77,7 +77,7 @@ El micrófono se detiene al salir de la pantalla, cerrar sesión o pulsar **Dete
 ## Cambios recientes en el workspace (no publicados)
 
 - **Archivos en el chat:** admite audios de duración libre y archivos/imágenes de hasta 1 GB. Se transmiten como flujo binario a disco, no como Base64 en la base de datos. Los audios usan solicitudes HTTP Range para permitir búsqueda durante la reproducción. Se requiere espacio de almacenamiento persistente y que el proxy permita cuerpos de hasta 1 GB; el código de la app no puede elevar límites impuestos por el proveedor o el proxy.
-- **Imágenes en canciones y proyección:** una persona editora puede insertar imágenes en el contenido de una letra/pasaje; las diapositivas de proyección también las muestran. La imagen se guarda como archivo del equipo y la letra conserva una referencia segura. Los fondos generales y por diapositiva siguen disponibles.
+- **Imágenes (v31/v33):** en v31 se probó insertar imágenes dentro de letras; en v33 se retiró esa opción del editor de Canciones. Los fondos se seleccionan desde Proyección para las diapositivas; la imagen del versículo elegida en Biblia también aparece en Inicio.
 - **Análisis en vivo:** se quitó el reconocimiento/transcripción de letras. El detector estima acordes y BPM y organiza cambios por compás; la métrica se elige entre 2/4, 3/4, 4/4 y 6/8. No garantiza exactitud universal: micrófono, ruido, afinación y mezcla influyen.
 - **Fondos:** se incorporaron tres fondos tenues minimalistas (pizarra, arena y verde humo) como opciones con muestra visual antes de aplicarlas a la tarjeta del versículo, la proyección general, cada elemento o cada canción. La tarjeta del versículo ya no utiliza el degradado rojo. Los recursos se incluyen en el service worker y Dockerfile.
 
@@ -121,3 +121,11 @@ Los cambios v31 permanecen **sin publicar ni sincronizar**.
 - En Canciones y en el lector se abre un panel de herramientas con afinador cromático (nota, frecuencia y cents) y metrónomo con tempo/compás de la canción, ajuste manual y tap tempo. El afinador solicita permiso de micrófono y se detiene al cerrar el panel o cerrar sesión.
 - El detector de BPM en Micrófono analiza el flujo de espectro con muestreo más frecuente y refinamiento de la periodicidad. Como la música puede tener pulsos ambiguos (mitad/doble tiempo), añade ajuste manual y tap tempo para corregir canciones que el detector estime demasiado lentas; el cálculo automático sigue siendo orientativo. No se garantiza una mejora exacta del 30% para todas las canciones.
 - La app no se publicó ni se sincronizó.
+
+
+### Afinador y fondos (v33)
+
+- Rediseño del afinador con una interfaz de aguja/cents, botones de modo para guitarra estándar (E2–E4), bajo de 5 cuerdas (B0–G2) y cromático. El detector ahora cubre también notas graves del bajo B0/E1.
+- Se retiró del editor de canciones el control para adjuntar imágenes; los fondos de imagen se administran desde las diapositivas de proyección.
+- El fondo seleccionado junto al versículo desde Biblia ahora se aplica explícitamente en la tarjeta del versículo de Inicio, con prioridad sobre el fondo de tema para que la foto sí se vea detrás del texto.
+- Service worker `neuma-shell-v33`. Sin publicar ni sincronizar.
