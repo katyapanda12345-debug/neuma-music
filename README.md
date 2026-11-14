@@ -19,16 +19,17 @@ La vista local es solo una demo; sus datos no se comparten con otros celulares. 
 
 - Inicio con versículo y tareas compartidas, próximo evento/setlist y acceso a ajustes.
 - Cancionero con búsqueda, favoritos, tono, BPM, cejilla personal, transposición (incluye acceso rápido para bajar dos semitonos), notación americana/latina, exportación a PDF y opción para eliminar canciones del repertorio (también las quita de setlists y proyección tras confirmación).
-- Análisis en vivo desde el micrófono, iniciado solo con permiso explícito: estimación aproximada de acordes y transcripción provisional mediante reconocimiento de voz del navegador. El audio no se manda al servidor de NEUMA ni se guarda ahí; la transcripción queda temporalmente en la pantalla y se puede copiar. El reconocimiento de voz depende del navegador, puede requerir internet y puede enviar audio al proveedor del navegador; el canto puede transcribirse con errores.
+- Análisis en vivo desde el micrófono, iniciado solo con permiso explícito: estimación aproximada de acordes y BPM; no transcribe letras. El audio no se manda al servidor de NEUMA ni se guarda ahí; la métrica puede corregirse con pulsos tocados o manualmente. El BPM es orientativo y puede confundirse entre pulso y medio pulso.
 - El lector permite editar la letra y quitar/corregir acordes; si una canción está en setlists, su tono elegido se actualiza en ellos. Al abrir canciones del setlist, se puede activar el avance automático, pausarlo y elegir 0.5×, 1× o 2×; intenta mantener la pantalla activa cuando el navegador ofrece esa función. Al importar texto, se puede conservar la disposición y tonalidad original de los acordes y bloquear la transposición para que no cambien.
 - Importación de canciones pegando texto autorizado o identificando metadatos públicos (título y artista/canal) de enlaces de YouTube o Spotify. El analizador reconoce metadatos, acordes escritos en una línea aparte, etiquetas de secciones y acordes entre corchetes; deja una vista previa editable antes de guardar. NEUMA no descarga ni transcribe letras protegidas desde enlaces ni extrae acordes directamente del audio; se requiere material propio o con autorización.
-- El análisis en vivo no identifica automáticamente el título ni guarda una canción nueva. Revisa los acordes y la transcripción; agrega al repertorio solo contenido propio, autorizado o que tengas derecho a usar.
+- El análisis en vivo no identifica automáticamente el título ni guarda una canción nueva. Revisa los acordes detectados; agrega al repertorio solo contenido propio, autorizado o que tengas derecho a usar.
 - Eventos con ensayos y setlist; cada canción se puede abrir en el lector con acordes, tono, cejilla y notación. Puestos editables para Banda, Voces, Multimedia y Bienvenida.
 - Grupos comunitarios de Oración, Discipulado y Clases; conserva los grupos de servicio para asignar roles en eventos. Administración y editores pueden agregar cuentas ya registradas desde el grupo o crear allí una invitación directa; al aceptar ese enlace, la persona queda agregada automáticamente al grupo. También se pueden crear invitaciones generales desde Usuarios y permisos. El chat es persistente, muestra a los integrantes en su encabezado y solo integrantes del grupo y administración pueden enviar mensajes. Esta versión simplifica Grupos y no muestra controles de videollamada.
 - Proyección a pantalla completa para canciones y pasajes, navegación por diapositivas e imagen de fondo general, por canción o individual por diapositiva/texto. El selector está disponible directamente en cada elemento de la lista y en la pantalla proyectada; la letra se muestra más grande y permite ajustar el tamaño con A−/A+. Las imágenes quedan guardadas en el dispositivo del proyector.
 - Tareas compartidas que administración y editores pueden eliminar.
 - Biblia con NVI como opción predeterminada y Reina-Valera 1909 (RVR1909) integrada localmente desde una fuente marcada de dominio público/CC0. La imagen del versículo diario acepta archivos de origen de hasta 20 MB y los comprime en el navegador antes de guardarlos. Permite buscar palabras o referencias, copiar el texto y añadirlo a proyección. La RVR1960 no se incluye sin una licencia válida; para NVI se conserva la búsqueda externa y el pegado manual autorizado.
 - Invitaciones y roles de equipo para una comunidad de hasta 50 miembros.
+- Afinador cromático con micrófono y metrónomo integrado en Canciones; el metrónomo parte de los BPM/compás de la canción y admite marcar tempo.
 - Tema claro/oscuro, navegación móvil y acceso a Configuración.
 - Avisos persistentes dentro de la app. Las notificaciones del teléfono requieren HTTPS, VAPID y permiso por dispositivo; no se habilitan por el simple hecho de desplegar.
 - Iconos y manifiesto PWA con identidad NEUMA.
@@ -113,3 +114,10 @@ No se ha publicado ni sincronizado ningún cambio con Render/GitHub. Revisa lice
 - El service worker usa `neuma-shell-v31`.
 
 Los cambios v31 permanecen **sin publicar ni sincronizar**.
+
+
+### Afinador, metrónomo y BPM (v32)
+
+- En Canciones y en el lector se abre un panel de herramientas con afinador cromático (nota, frecuencia y cents) y metrónomo con tempo/compás de la canción, ajuste manual y tap tempo. El afinador solicita permiso de micrófono y se detiene al cerrar el panel o cerrar sesión.
+- El detector de BPM en Micrófono analiza el flujo de espectro con muestreo más frecuente y refinamiento de la periodicidad. Como la música puede tener pulsos ambiguos (mitad/doble tiempo), añade ajuste manual y tap tempo para corregir canciones que el detector estime demasiado lentas; el cálculo automático sigue siendo orientativo. No se garantiza una mejora exacta del 30% para todas las canciones.
+- La app no se publicó ni se sincronizó.
