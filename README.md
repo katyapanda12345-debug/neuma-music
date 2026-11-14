@@ -69,14 +69,15 @@ El proyecto requiere HTTPS para instalación PWA y avisos del teléfono. La base
 
 La pantalla **Micrófono** usa el micrófono del dispositivo solo después de que la persona pulse **Iniciar escucha** y conceda permiso. El análisis de espectro para estimar acordes se procesa en el navegador; NEUMA no recibe ni guarda el audio. Las estimaciones son aproximadas y pueden confundirse con melodías, ruido o varios instrumentos.
 
-La transcripción usa la API de reconocimiento de voz que ofrezca el navegador (por ejemplo, Chrome/Edge en versiones compatibles), configurada para español de México. Puede requerir internet y el proveedor del navegador podría procesar el audio; transcribir canto con música de fondo no es fiable. Si el navegador no ofrece esa API, el análisis de acordes puede seguir funcionando sin transcripción. El texto solo permanece en la pantalla actual hasta que se cierre o se cambie de sección; no se guarda automáticamente en el repertorio. Se puede copiar manualmente, pero solo se debe almacenar o compartir si existe autorización para ello.
+La pantalla ya no transcribe letras. Muestra la secuencia armónica por compases, deja elegir una métrica (2/4, 3/4, 4/4 o 6/8) y calcula una estimación de BPM en el navegador. La detección es orientativa y depende del micrófono, de la mezcla y del ruido. El nivel de supresión de ruido y la ganancia automática se desactivan cuando el navegador permite configurar esas opciones, para no alterar tanto los armónicos; el hardware y el sistema operativo todavía pueden procesar el audio.
 
 El micrófono se detiene al salir de la pantalla, cerrar sesión o pulsar **Detener escucha**. La página no contiene enlaces a GetSongBPM, WorshipCommons ni otros buscadores externos.
 
 ## Cambios recientes en el workspace (no publicados)
 
-- **Notas de voz en grupos:** las personas integrantes pueden grabar audios de hasta 90 segundos (máximo 1.5 MB) y reproducirlos en el chat. Se guardan en la base de datos del servidor y el audio se entrega solo a integrantes del grupo. Se requiere permiso de micrófono y navegador con HTTPS/MediaRecorder.
-- **Análisis en vivo:** la detección ahora promedia el espectro y compara formas de acordes mayores, menores, séptimos, suspendidos y disminuidos; muestra cambios estables como secuencia. Sigue siendo una estimación auditiva, no una transcripción musical certificada. Letra y acordes reconocidos pueden revisarse y guardarse en el repertorio; el formulario pide confirmar autorización para compartir el material.
+- **Archivos en el chat:** admite audios de duración libre y archivos/imágenes de hasta 1 GB. Se transmiten como flujo binario a disco, no como Base64 en la base de datos. Los audios usan solicitudes HTTP Range para permitir búsqueda durante la reproducción. Se requiere espacio de almacenamiento persistente y que el proxy permita cuerpos de hasta 1 GB; el código de la app no puede elevar límites impuestos por el proveedor o el proxy.
+- **Imágenes en canciones y proyección:** una persona editora puede insertar imágenes en el contenido de una letra/pasaje; las diapositivas de proyección también las muestran. La imagen se guarda como archivo del equipo y la letra conserva una referencia segura. Los fondos generales y por diapositiva siguen disponibles.
+- **Análisis en vivo:** se quitó el reconocimiento/transcripción de letras. El detector estima acordes y BPM y organiza cambios por compás; la métrica se elige entre 2/4, 3/4, 4/4 y 6/8. No garantiza exactitud universal: micrófono, ruido, afinación y mezcla influyen.
 - **Fondos:** se incorporaron tres fondos tenues minimalistas (pizarra, arena y verde humo) como opciones con muestra visual antes de aplicarlas a la tarjeta del versículo, la proyección general, cada elemento o cada canción. La tarjeta del versículo ya no utiliza el degradado rojo. Los recursos se incluyen en el service worker y Dockerfile.
 
 No se ha publicado ni sincronizado ningún cambio con Render/GitHub. Revisa licencias y permisos antes de guardar o compartir letras y acordes.
@@ -103,3 +104,12 @@ No se ha publicado ni sincronizado ningún cambio con Render/GitHub. Revisa lice
 
 - Las líneas con acordes se renderizan como dos filas de una cuadrícula monoespaciada: acordes arriba y letra abajo. Cada acorde ocupa una columna fija; no se usa `left: calc(n * 1ch)` ni un ajuste dependiente de `ch` para sus posiciones. La línea ancha puede desplazarse horizontalmente en móvil sin reacomodar acordes.
 - El formulario único de alta por el botón `+` conserva por defecto la disposición/tonalidad original y permite pegar acordes y letra. Se retiraron el botón de importar separado y el botón de exportar PDF del lector, para dejar una sola acción de alta.
+
+### Archivos de chat, imágenes y compás musical (v31)
+
+- El chat envía archivos de manera binaria y gradual a `NEUMA_MEDIA_DIR`; el tope de aplicación predeterminado es 1 GiB por archivo (`NEUMA_MAX_MEDIA_BYTES`). La duración del audio ya no está limitada por la interfaz. La grabación directa usa el almacenamiento temporal del navegador y puede consumir mucha memoria; para audios muy largos conviene adjuntar un archivo de audio ya grabado.
+- Para conservar archivos entre reinicios, `docker-compose.yml` monta `NEUMA_MEDIA_DIR=/data/media` sobre el volumen persistente `/data`. En otros despliegues configura una ruta persistente. Render Free no aporta almacenamiento persistente de archivos; los archivos locales pueden perderse cuando el servicio se recrea. Los límites/timesouts de proxies y las cuotas de disco también deben permitir cargas cercanas a 1 GiB.
+- Imágenes de canciones pueden adjuntarse desde el editor y se representan dentro del lector/proyección con referencias `/api/media/…`, accesibles con la sesión del mismo equipo. Fondos de proyección generales/por diapositiva siguen guardándose localmente en el dispositivo como antes.
+- El service worker usa `neuma-shell-v31`.
+
+Los cambios v31 permanecen **sin publicar ni sincronizar**.

@@ -2,11 +2,15 @@
 """NEUMA phase 2 demo server: tenant-scoped SQLite songbook + sessions."""
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
-import sqlite3, json, os, secrets, hashlib, hmac, time, urllib.parse, urllib.request, urllib.error, mimetypes, datetime, threading, re, gzip, unicodedata, base64
+import sqlite3, json, os, secrets, hashlib, hmac, time, urllib.parse, urllib.request, urllib.error, mimetypes, datetime, threading, re, gzip, unicodedata, base64, shutil
 
 ROOT=Path(__file__).resolve().parent
 DATABASE_URL=os.environ.get('DATABASE_URL','').strip()
 DB=Path(os.environ.get('NEUMA_DB_PATH',str(ROOT/'neuma.sqlite3'))).expanduser()
+MEDIA_ROOT=Path(os.environ.get('NEUMA_MEDIA_DIR',str(ROOT/'uploads'/'media'))).expanduser()
+MAX_MEDIA_UPLOAD=int(os.environ.get('NEUMA_MAX_MEDIA_BYTES',str(1024*1024*1024)))
+MAX_SHARED_IMAGE=25*1024*1024
+if MAX_MEDIA_UPLOAD<1:MAX_MEDIA_UPLOAD=1024*1024*1024
 try:
  import psycopg
  from psycopg.rows import dict_row
@@ -95,7 +99,7 @@ class PGConnection:
   text=text.replace('?','%s')
   table_match=re.match(r'INSERT\s+INTO\s+([a-zA-Z_][a-zA-Z0-9_]*)',text,re.I)
   table=table_match.group(1).lower() if table_match else ''
-  serial_tables={'users','invites','events','event_role_slots','teams','group_messages','projection_items','event_setlist_items','tasks','notifications'}
+  serial_tables={'users','invites','events','event_role_slots','teams','group_messages','shared_media','projection_items','event_setlist_items','tasks','notifications'}
   add_return=bool(table in serial_tables and 'RETURNING' not in text.upper())
   if ignored and 'ON CONFLICT' not in text.upper():text += ' ON CONFLICT DO NOTHING'
   if add_return:text += ' RETURNING id'
@@ -147,7 +151,8 @@ def init_db():
   CREATE TABLE IF NOT EXISTS event_role_slots(id INTEGER PRIMARY KEY AUTOINCREMENT,event_id INTEGER NOT NULL,church_id TEXT NOT NULL,group_name TEXT NOT NULL,role_name TEXT NOT NULL,group_order INTEGER NOT NULL DEFAULT 0,role_order INTEGER NOT NULL DEFAULT 0,user_id INTEGER,UNIQUE(event_id,group_name,role_name),FOREIGN KEY(event_id) REFERENCES events(id),FOREIGN KEY(user_id) REFERENCES users(id));
   CREATE TABLE IF NOT EXISTS teams(id INTEGER PRIMARY KEY AUTOINCREMENT,church_id TEXT NOT NULL,name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL,category TEXT NOT NULL DEFAULT 'Servicio',call_room TEXT NOT NULL DEFAULT '',UNIQUE(church_id,name),FOREIGN KEY(church_id) REFERENCES churches(id));
   CREATE TABLE IF NOT EXISTS team_members(team_id INTEGER NOT NULL,user_id INTEGER NOT NULL,church_id TEXT NOT NULL,role_on_team TEXT NOT NULL DEFAULT 'Integrante',joined_at INTEGER NOT NULL,PRIMARY KEY(team_id,user_id),FOREIGN KEY(team_id) REFERENCES teams(id),FOREIGN KEY(user_id) REFERENCES users(id));
-  CREATE TABLE IF NOT EXISTS group_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,team_id INTEGER NOT NULL,church_id TEXT NOT NULL,user_id INTEGER NOT NULL,message TEXT NOT NULL,created_at INTEGER NOT NULL,message_type TEXT NOT NULL DEFAULT 'text',media_data TEXT NOT NULL DEFAULT '',media_type TEXT NOT NULL DEFAULT '',media_duration INTEGER NOT NULL DEFAULT 0,FOREIGN KEY(team_id) REFERENCES teams(id),FOREIGN KEY(user_id) REFERENCES users(id));
+  CREATE TABLE IF NOT EXISTS group_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,team_id INTEGER NOT NULL,church_id TEXT NOT NULL,user_id INTEGER NOT NULL,message TEXT NOT NULL,created_at INTEGER NOT NULL,message_type TEXT NOT NULL DEFAULT 'text',media_data TEXT NOT NULL DEFAULT '',media_type TEXT NOT NULL DEFAULT '',media_duration INTEGER NOT NULL DEFAULT 0,media_path TEXT NOT NULL DEFAULT '',media_name TEXT NOT NULL DEFAULT '',media_size INTEGER NOT NULL DEFAULT 0,FOREIGN KEY(team_id) REFERENCES teams(id),FOREIGN KEY(user_id) REFERENCES users(id));
+  CREATE TABLE IF NOT EXISTS shared_media(id INTEGER PRIMARY KEY AUTOINCREMENT,church_id TEXT NOT NULL,uploaded_by INTEGER NOT NULL,media_path TEXT NOT NULL,media_type TEXT NOT NULL,filename TEXT NOT NULL,size_bytes INTEGER NOT NULL,created_at INTEGER NOT NULL,FOREIGN KEY(church_id) REFERENCES churches(id),FOREIGN KEY(uploaded_by) REFERENCES users(id));
   CREATE TABLE IF NOT EXISTS projection_items(id INTEGER PRIMARY KEY AUTOINCREMENT,church_id TEXT NOT NULL,item_type TEXT NOT NULL CHECK(item_type IN ('song','verse')),title TEXT NOT NULL,reference TEXT NOT NULL DEFAULT '',content TEXT NOT NULL DEFAULT '',source_id TEXT NOT NULL DEFAULT '',position INTEGER NOT NULL DEFAULT 0,created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,FOREIGN KEY(church_id) REFERENCES churches(id));
   CREATE TABLE IF NOT EXISTS event_setlist_items(id INTEGER PRIMARY KEY AUTOINCREMENT,event_id INTEGER NOT NULL,church_id TEXT NOT NULL,song_id TEXT NOT NULL,key_override TEXT NOT NULL DEFAULT '',position INTEGER NOT NULL,created_by INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(event_id,song_id),FOREIGN KEY(event_id) REFERENCES events(id));
   CREATE TABLE IF NOT EXISTS church_settings(church_id TEXT PRIMARY KEY,verse_text TEXT NOT NULL,verse_reference TEXT NOT NULL,verse_image TEXT NOT NULL DEFAULT '',updated_by INTEGER,updated_at INTEGER NOT NULL,FOREIGN KEY(church_id) REFERENCES churches(id));
@@ -162,6 +167,9 @@ def init_db():
    c.execute("ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS media_data TEXT NOT NULL DEFAULT ''")
    c.execute("ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS media_type TEXT NOT NULL DEFAULT ''")
    c.execute('ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS media_duration INTEGER NOT NULL DEFAULT 0')
+   c.execute("ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS media_path TEXT NOT NULL DEFAULT ''")
+   c.execute("ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS media_name TEXT NOT NULL DEFAULT ''")
+   c.execute('ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS media_size INTEGER NOT NULL DEFAULT 0')
    c.execute('ALTER TABLE invites ADD COLUMN IF NOT EXISTS team_id INTEGER')
   else:
    message_cols={row[1] for row in c.execute('PRAGMA table_info(group_messages)').fetchall()}
@@ -169,6 +177,9 @@ def init_db():
    if 'media_data' not in message_cols:c.execute("ALTER TABLE group_messages ADD COLUMN media_data TEXT NOT NULL DEFAULT ''")
    if 'media_type' not in message_cols:c.execute("ALTER TABLE group_messages ADD COLUMN media_type TEXT NOT NULL DEFAULT ''")
    if 'media_duration' not in message_cols:c.execute('ALTER TABLE group_messages ADD COLUMN media_duration INTEGER NOT NULL DEFAULT 0')
+   if 'media_path' not in message_cols:c.execute("ALTER TABLE group_messages ADD COLUMN media_path TEXT NOT NULL DEFAULT ''")
+   if 'media_name' not in message_cols:c.execute("ALTER TABLE group_messages ADD COLUMN media_name TEXT NOT NULL DEFAULT ''")
+   if 'media_size' not in message_cols:c.execute('ALTER TABLE group_messages ADD COLUMN media_size INTEGER NOT NULL DEFAULT 0')
   if not DATABASE_URL:
    invite_cols={row[1] for row in c.execute('PRAGMA table_info(invites)').fetchall()}
    if 'team_id' not in invite_cols:c.execute('ALTER TABLE invites ADD COLUMN team_id INTEGER')
@@ -387,20 +398,64 @@ class Handler(SimpleHTTPRequestHandler):
    if path=='/api/projection':
     with conn() as c:rows=c.execute('SELECT id,item_type,title,reference,content,source_id,position FROM projection_items WHERE church_id=? ORDER BY position,id',(u['church_id'],)).fetchall()
     return self.send_json(200,{'items':[dict(r) for r in rows]})
-   if path.startswith('/api/teams/') and path.endswith('/audio'):
+   if path.startswith('/api/media/'):
+    try:mid=int(path.rstrip('/').split('/')[-1])
+    except:return self.send_json(400,{'error':'Imagen inválida'})
+    with conn() as c:row=c.execute('SELECT media_path,media_type,filename FROM shared_media WHERE id=? AND church_id=?',(mid,u['church_id'])).fetchone()
+    if not row:return self.send_json(404,{'error':'Imagen no encontrada'})
+    file_path=Path(row['media_path']).resolve()
+    if MEDIA_ROOT.resolve() not in file_path.parents or not file_path.is_file():return self.send_json(404,{'error':'Imagen no encontrada'})
+    self.send_response(200);self.send_header('Content-Type',row['media_type']);self.send_header('Content-Length',str(file_path.stat().st_size));self.send_header('Cache-Control','private, no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Disposition',f"inline; filename*=UTF-8''{urllib.parse.quote(row['filename'])}");self.end_headers()
+    try:
+     with file_path.open('rb') as f:
+      while True:
+       chunk=f.read(256*1024)
+       if not chunk:break
+       self.wfile.write(chunk)
+    except (BrokenPipeError,ConnectionResetError):pass
+    return
+   if path.startswith('/api/teams/') and (path.endswith('/audio') or path.endswith('/media')):
     parts=path.strip('/').split('/')
-    if len(parts)!=6:return self.send_json(404,{'error':'Audio no encontrado'})
+    if len(parts)!=6:return self.send_json(404,{'error':'Archivo no encontrado'})
     try:tid=int(parts[2]);mid=int(parts[4])
-    except:return self.send_json(400,{'error':'Audio inválido'})
+    except:return self.send_json(400,{'error':'Archivo inválido'})
     with conn() as c:
      allowed=u['role'] in ('admin','editor') or c.execute('SELECT 1 FROM team_members WHERE team_id=? AND user_id=? AND church_id=?',(tid,u['id'],u['church_id'])).fetchone()
-     if not allowed:return self.send_json(403,{'error':'Solo integrantes del grupo pueden escuchar este audio'})
-     row=c.execute('SELECT media_data,media_type FROM group_messages WHERE id=? AND team_id=? AND church_id=? AND message_type=?',(mid,tid,u['church_id'],'audio')).fetchone()
-    if not row:return self.send_json(404,{'error':'Audio no encontrado'})
+     if not allowed:return self.send_json(403,{'error':'Solo integrantes del grupo pueden abrir este archivo'})
+     row=c.execute('SELECT media_data,media_type,media_path,media_name,media_size,message_type FROM group_messages WHERE id=? AND team_id=? AND church_id=?',(mid,tid,u['church_id'])).fetchone()
+    if not row:return self.send_json(404,{'error':'Archivo no encontrado'})
+    mime=row['media_type'] if row['media_type'] else 'application/octet-stream'
+    media_path=row['media_path'] if 'media_path' in row.keys() else ''
+    if media_path:
+     file_path=Path(media_path).resolve()
+     if MEDIA_ROOT.resolve() not in file_path.parents or not file_path.is_file():return self.send_json(404,{'error':'Archivo no encontrado'})
+     size=file_path.stat().st_size;start=0;end=size-1;status=200
+     range_header=self.headers.get('Range','')
+     if range_header.startswith('bytes='):
+      try:
+       value=range_header[6:].split(',',1)[0].strip();left,right=value.split('-',1)
+       if left:start=max(0,int(left));end=min(size-1,int(right)) if right else size-1
+       elif right:start=max(0,size-int(right))
+       if start> end or start>=size:raise ValueError()
+       status=206
+      except Exception:
+       self.send_response(416);self.send_header('Content-Range',f'bytes */{size}');self.send_header('Content-Length','0');self.end_headers();return
+     length=end-start+1
+     self.send_response(status);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(length));self.send_header('Accept-Ranges','bytes');self.send_header('Cache-Control','private, no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Disposition',f"{'attachment' if row['message_type']=='file' else 'inline'}; filename*=UTF-8''{urllib.parse.quote(row['media_name'] or 'archivo')}")
+     if status==206:self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
+     self.end_headers()
+     try:
+      with file_path.open('rb') as f:
+       f.seek(start);remaining=length
+       while remaining:
+        chunk=f.read(min(1024*1024,remaining))
+        if not chunk:break
+        self.wfile.write(chunk);remaining-=len(chunk)
+     except (BrokenPipeError,ConnectionResetError):pass
+     return
     try:audio=base64.b64decode(row['media_data'],validate=True)
     except Exception:return self.send_json(500,{'error':'No se pudo leer el audio guardado'})
     if not audio or len(audio)>1_500_000:return self.send_json(500,{'error':'El audio guardado no es válido'})
-    mime=row['media_type'] if row['media_type'] in ('audio/webm','audio/ogg','audio/mp4','audio/mpeg','audio/wav') else 'application/octet-stream'
     return self.send_bytes(200,audio,mime,{'Accept-Ranges':'none'})
    if path=='/api/teams':
     with conn() as c:
@@ -422,8 +477,8 @@ class Handler(SimpleHTTPRequestHandler):
       with conn() as c:allowed=u['role'] in ('admin','editor') or c.execute('SELECT 1 FROM team_members WHERE team_id=? AND user_id=? AND church_id=?',(tid,u['id'],u['church_id'])).fetchone()
       if not allowed:return self.send_json(403,{'error':'Solo los integrantes de este grupo pueden ver el chat'})
       query=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query);after=max(0,int((query.get('after') or ['0'])[0]))
-      with conn() as c:rows=c.execute('SELECT m.id,m.message,m.created_at,m.message_type,m.media_type,m.media_duration,u.id user_id,u.display_name FROM group_messages m JOIN users u ON u.id=m.user_id WHERE m.team_id=? AND m.church_id=? AND m.id>? ORDER BY m.id DESC LIMIT 100',(tid,u['church_id'],after)).fetchall()
-      rows=list(reversed(rows));return self.send_json(200,{'messages':[{'id':r['id'],'message':r['message'],'created_at':r['created_at'],'message_type':r['message_type'] if 'message_type' in r.keys() else 'text','media_type':r['media_type'] if 'media_type' in r.keys() else '','duration':r['media_duration'] if 'media_duration' in r.keys() else 0,'audio_url':f"/api/teams/{tid}/messages/{r['id']}/audio" if ('message_type' in r.keys() and r['message_type']=='audio') else '','user_id':r['user_id'],'name':r['display_name']} for r in rows]})
+      with conn() as c:rows=c.execute('SELECT m.id,m.message,m.created_at,m.message_type,m.media_type,m.media_duration,m.media_path,m.media_name,m.media_size,u.id user_id,u.display_name FROM group_messages m JOIN users u ON u.id=m.user_id WHERE m.team_id=? AND m.church_id=? AND m.id>? ORDER BY m.id DESC LIMIT 100',(tid,u['church_id'],after)).fetchall()
+      rows=list(reversed(rows));return self.send_json(200,{'messages':[{'id':r['id'],'message':r['message'],'created_at':r['created_at'],'message_type':r['message_type'] if 'message_type' in r.keys() else 'text','media_type':r['media_type'] if 'media_type' in r.keys() else '','duration':r['media_duration'] if 'media_duration' in r.keys() else 0,'audio_url':f"/api/teams/{tid}/messages/{r['id']}/media" if ('media_path' in r.keys() and r['media_path']) else (f"/api/teams/{tid}/messages/{r['id']}/audio" if ('message_type' in r.keys() and r['message_type']=='audio') else ''),'media_url':f"/api/teams/{tid}/messages/{r['id']}/media" if ('media_path' in r.keys() and r['media_path']) else '', 'media_name':r['media_name'] if 'media_name' in r.keys() else '', 'media_size':r['media_size'] if 'media_size' in r.keys() else 0,'user_id':r['user_id'],'name':r['display_name']} for r in rows]})
     return self.send_json(404,{'error':'Ruta no encontrada'})
    if path=='/api/members':
     with conn() as c:
@@ -438,8 +493,81 @@ class Handler(SimpleHTTPRequestHandler):
   if path=='/':self.path='/neuma-music.html';path='/neuma-music.html'
   if path not in ('/neuma-music.html','/sw.js','/manifest.webmanifest','/icon.svg','/icon-192.png','/icon-512.png','/neuma-brand.jpg','/projection-soft-slate.jpg','/projection-soft-sand.jpg','/projection-soft-forest.jpg'):return self.send_error(404,'Not found')
   return super().do_GET()
+ def handle_shared_image_upload(self):
+  a=self.auth()
+  if not a:return self.send_json(401,{'error':'Inicia sesión'})
+  _,u=a
+  if u['role'] not in ('admin','editor'):return self.send_json(403,{'error':'Tu rol no puede editar canciones'})
+  try:n=int(self.headers.get('Content-Length','-1'))
+  except:return self.send_json(400,{'error':'Tamaño de imagen inválido'})
+  if n<1:return self.send_json(400,{'error':'La imagen está vacía'})
+  if n>MAX_SHARED_IMAGE:return self.send_json(413,{'error':'La imagen supera 25 MB'})
+  mime=self.headers.get('X-NEUMA-Media-Type','').split(';',1)[0].lower()
+  if mime not in ('image/jpeg','image/png','image/webp','image/gif'):return self.send_json(415,{'error':'Usa una imagen JPG, PNG, WebP o GIF'})
+  filename=Path(urllib.parse.unquote(self.headers.get('X-NEUMA-Filename','imagen')).replace('\\','/')).name[:180] or 'imagen'
+  MEDIA_ROOT.mkdir(parents=True,exist_ok=True);dest=MEDIA_ROOT/(secrets.token_hex(16)+'.media');received=0
+  try:
+   with dest.open('wb') as f:
+    while received<n:
+     chunk=self.rfile.read(min(1024*1024,n-received))
+     if not chunk:raise IOError('La conexión se interrumpió')
+     f.write(chunk);received+=len(chunk)
+   with conn() as c:
+    cur=c.execute('INSERT INTO shared_media(church_id,uploaded_by,media_path,media_type,filename,size_bytes,created_at) VALUES(?,?,?,?,?,?,?)',(u['church_id'],u['id'],str(dest),mime,filename,received,int(time.time())))
+    mid=cur.lastrowid
+   return self.send_json(201,{'id':mid,'url':f'/api/media/{mid}','filename':filename,'size':received})
+  except Exception as e:
+   dest.unlink(missing_ok=True)
+   return self.send_json(400,{'error':str(e)[:200] or 'No se pudo guardar la imagen'})
+ def handle_team_upload(self,path):
+  a=self.auth()
+  if not a:return self.send_json(401,{'error':'Inicia sesión'})
+  _,u=a
+  try:tid=int(path.strip('/').split('/')[2])
+  except:return self.send_json(400,{'error':'Grupo inválido'})
+  try:n=int(self.headers.get('Content-Length','-1'))
+  except:return self.send_json(400,{'error':'Tamaño de archivo inválido'})
+  if n<1:return self.send_json(400,{'error':'El archivo está vacío'})
+  if n>MAX_MEDIA_UPLOAD:return self.send_json(413,{'error':'El archivo supera el límite de 1 GB'})
+  media_kind=self.headers.get('X-NEUMA-Media-Kind','file').lower()
+  if media_kind not in ('audio','image','file'):return self.send_json(400,{'error':'Tipo de archivo inválido'})
+  mime=self.headers.get('X-NEUMA-Media-Type','application/octet-stream').split(';',1)[0].lower()[:120]
+  original=urllib.parse.unquote(self.headers.get('X-NEUMA-Filename','archivo'))
+  filename=Path(original.replace('\\','/')).name[:180] or 'archivo'
+  if any(ord(ch)<32 for ch in filename):filename='archivo'
+  if media_kind=='audio' and not mime.startswith('audio/'):return self.send_json(415,{'error':'El archivo no parece ser un audio'})
+  if media_kind=='image' and mime not in ('image/jpeg','image/png','image/webp','image/gif'):return self.send_json(415,{'error':'Usa una imagen JPG, PNG, WebP o GIF'})
+  if media_kind=='file':mime='application/octet-stream'
+  with conn() as c:
+   team=c.execute('SELECT id FROM teams WHERE id=? AND church_id=?',(tid,u['church_id'])).fetchone()
+   allowed=u['role'] in ('admin','editor') or c.execute('SELECT 1 FROM team_members WHERE team_id=? AND user_id=? AND church_id=?',(tid,u['id'],u['church_id'])).fetchone()
+  if not team:return self.send_json(404,{'error':'Grupo no encontrado'})
+  if not allowed:return self.send_json(403,{'error':'Solo integrantes del grupo pueden enviar archivos'})
+  MEDIA_ROOT.mkdir(parents=True,exist_ok=True)
+  filename_disk=secrets.token_hex(16)+'.media'; dest=MEDIA_ROOT/filename_disk;received=0
+  try:
+   with dest.open('wb') as f:
+    while received<n:
+     chunk=self.rfile.read(min(1024*1024,n-received))
+     if not chunk:raise IOError('La conexión se interrumpió antes de completar el archivo')
+     f.write(chunk);received+=len(chunk)
+   message=f'{filename}' if media_kind=='file' else ('Imagen' if media_kind=='image' else 'Audio')
+   now=int(time.time())
+   with conn() as c:
+    cur=c.execute('INSERT INTO group_messages(team_id,church_id,user_id,message,created_at,message_type,media_type,media_path,media_name,media_size) VALUES(?,?,?,?,?,?,?,?,?,?)',(tid,u['church_id'],u['id'],message,now,media_kind,mime,str(dest),filename,received))
+    row=c.execute('SELECT m.id,m.message,m.created_at,m.message_type,m.media_type,m.media_name,m.media_size,u.id user_id,u.display_name FROM group_messages m JOIN users u ON u.id=m.user_id WHERE m.id=?',(cur.lastrowid,)).fetchone()
+   mid=row['id'];url=f'/api/teams/{tid}/messages/{mid}/media'
+   return self.send_json(201,{'message':{'id':mid,'message':row['message'],'created_at':row['created_at'],'message_type':row['message_type'],'media_type':row['media_type'],'media_name':row['media_name'],'media_size':row['media_size'],'media_url':url,'audio_url':url if media_kind=='audio' else '','user_id':row['user_id'],'name':row['display_name']}})
+  except Exception as e:
+   try:dest.unlink(missing_ok=True)
+   except Exception:pass
+   return self.send_json(400,{'error':str(e)[:200] or 'No se pudo guardar el archivo'})
  def do_POST(self):
   path=urllib.parse.urlparse(self.path).path
+  if path.startswith('/api/teams/') and path.endswith('/messages/upload'):
+   return self.handle_team_upload(path)
+  if path=='/api/media/upload':
+   return self.handle_shared_image_upload()
   try: data=self.body_json()
   except Exception as e: return self.send_json(400,{'error':str(e)})
   if path=='/api/join':

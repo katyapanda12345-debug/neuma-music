@@ -6,6 +6,7 @@ services:
     environment:
       PORT: "8000"
       NEUMA_DB_PATH: /data/neuma.sqlite3
+      NEUMA_MEDIA_DIR: /data/media
       VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid-private.pem
     expose:
       - "8000"
