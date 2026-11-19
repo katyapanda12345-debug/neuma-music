@@ -491,7 +491,7 @@ class Handler(SimpleHTTPRequestHandler):
     return self.send_json(200,{'invites':[{'id':r['id'],'role':r['role'],'created_at':r['created_at'],'expires_at':r['expires_at'],'max_uses':r['max_uses'],'uses':r['uses'],'revoked':bool(r['revoked'])} for r in rows]})
    return self.send_json(404,{'error':'Ruta no encontrada'})
   if path=='/':self.path='/neuma-music.html';path='/neuma-music.html'
-  if path not in ('/neuma-music.html','/sw.js','/manifest.webmanifest','/icon.svg','/icon-192.png','/icon-512.png','/neuma-brand.jpg','/projection-soft-slate.jpg','/projection-soft-sand.jpg','/projection-soft-forest.jpg'):return self.send_error(404,'Not found')
+  if path not in ('/neuma-music.html','/sw.js','/manifest.webmanifest','/icon.svg','/icon-192.png','/icon-512.png','/neuma-brand.jpg','/projection-soft-slate.jpg','/projection-soft-sand.jpg','/projection-soft-forest.jpg','/rv1909.json.gz'):return self.send_error(404,'Not found')
   return super().do_GET()
  def handle_shared_image_upload(self):
   a=self.auth()
@@ -969,6 +969,24 @@ class Handler(SimpleHTTPRequestHandler):
   a=self.auth()
   if not a:return self.send_json(401,{'error':'Inicia sesión'})
   _,u=a
+  team_message_match=re.fullmatch(r'/api/teams/(\d+)/messages/(\d+)',path)
+  if team_message_match:
+   tid,mid=map(int,team_message_match.groups())
+   media_path=''
+   with conn() as c:
+    member=u['role'] in ('admin','editor') or c.execute('SELECT 1 FROM team_members WHERE team_id=? AND user_id=? AND church_id=?',(tid,u['id'],u['church_id'])).fetchone()
+    if not member:return self.send_json(403,{'error':'Solo integrantes del grupo pueden borrar mensajes'})
+    row=c.execute('SELECT user_id,media_path FROM group_messages WHERE id=? AND team_id=? AND church_id=?',(mid,tid,u['church_id'])).fetchone()
+    if not row:return self.send_json(404,{'error':'Mensaje no encontrado'})
+    if u['role'] not in ('admin','editor') and int(row['user_id'])!=int(u['id']):return self.send_json(403,{'error':'Solo puedes borrar tus propios mensajes'})
+    media_path=row['media_path'] if 'media_path' in row.keys() else ''
+    c.execute('DELETE FROM group_messages WHERE id=? AND team_id=? AND church_id=?',(mid,tid,u['church_id']))
+   if media_path:
+    try:
+     media_file=Path(media_path).resolve()
+     if MEDIA_ROOT.resolve() in media_file.parents:media_file.unlink(missing_ok=True)
+    except Exception:pass
+   return self.send_json(200,{'ok':True,'deleted':mid})
   if path.startswith('/api/songs/'):
    if u['role'] not in ('admin','editor'):return self.send_json(403,{'error':'Tu rol no permite eliminar canciones'})
    song_id=urllib.parse.unquote(path.rsplit('/',1)[1])[:80]
