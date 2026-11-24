@@ -22,6 +22,23 @@ VAPID_PUBLIC_KEY=os.environ.get('VAPID_PUBLIC_KEY','').strip()
 VAPID_PRIVATE_KEY_FILE=os.environ.get('VAPID_PRIVATE_KEY_FILE','').strip()
 VAPID_PRIVATE_KEY=os.environ.get('VAPID_PRIVATE_KEY','').replace('\\n','\n').strip()
 VAPID_SUBJECT=os.environ.get('VAPID_SUBJECT','mailto:admin@neuma.local').strip()
+REGISTRATION_LIMIT_PER_HOUR=10
+_REGISTRATION_LOCK=threading.Lock()
+_REGISTRATION_ATTEMPTS={}
+def allow_church_registration(client_ip):
+ now=time.time()
+ with _REGISTRATION_LOCK:
+  attempts=[stamp for stamp in _REGISTRATION_ATTEMPTS.get(client_ip,[]) if now-stamp<3600]
+  if len(attempts)>=REGISTRATION_LIMIT_PER_HOUR:
+   _REGISTRATION_ATTEMPTS[client_ip]=attempts
+   return False
+  attempts.append(now);_REGISTRATION_ATTEMPTS[client_ip]=attempts
+  if len(_REGISTRATION_ATTEMPTS)>2048:
+   for ip,stamps in list(_REGISTRATION_ATTEMPTS.items()):
+    fresh=[stamp for stamp in stamps if now-stamp<3600]
+    if fresh:_REGISTRATION_ATTEMPTS[ip]=fresh
+    else:_REGISTRATION_ATTEMPTS.pop(ip,None)
+  return True
 DEMO_MODE=os.environ.get('NEUMA_DEMO_MODE','1').strip().lower() in ('1','true','yes','on')
 DEMO_EMAIL=os.environ.get('NEUMA_ADMIN_EMAIL','admin@neuma.local' if DEMO_MODE else '').strip().lower()
 DEMO_PASSWORD=os.environ.get('NEUMA_ADMIN_PASSWORD','NeumaDemo2026!' if DEMO_MODE else '')
@@ -570,6 +587,29 @@ class Handler(SimpleHTTPRequestHandler):
    return self.handle_shared_image_upload()
   try: data=self.body_json()
   except Exception as e: return self.send_json(400,{'error':str(e)})
+  if path=='/api/register-church':
+   client_ip=self.client_address[0] if getattr(self,'client_address',None) else 'unknown'
+   if not allow_church_registration(client_ip):return self.send_json(429,{'error':'Se alcanzó el límite temporal de registros desde esta conexión. Intenta más tarde.'})
+   email=str(data.get('email','')).strip().lower()[:254]
+   name=str(data.get('name','')).strip()[:120]
+   church_name=str(data.get('church_name','')).strip()[:120]
+   password=str(data.get('password',''))
+   if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',email) or not name or len(name)<2 or not church_name or len(church_name)<2 or len(password)<10 or len(password)>256:
+    return self.send_json(400,{'error':'Completa nombre, iglesia, correo válido y contraseña de 10 a 256 caracteres.'})
+   church_id='church-'+secrets.token_hex(12);now=int(time.time())
+   default_teams=[('Banda','Instrumentistas y dirección musical','Servicio'),('Voces','Voces principales y coros','Servicio'),('Multimedia','Audio, letras y video','Servicio'),('Bienvenida','Recepción y servicio','Servicio'),('Círculo de oración','Comparte motivos de oración y acompáñense durante la semana.','Oración'),('Discipulado inicial','Crezcan juntos en la fe y conversen sobre la Palabra.','Discipulado'),('Clase bíblica','Aprendizaje y estudio bíblico.','Clases')]
+   try:
+    with conn() as c:
+     c.execute('BEGIN IMMEDIATE')
+     if c.execute('SELECT 1 FROM users WHERE email=?',(email,)).fetchone():return self.send_json(409,{'error':'Ese correo ya tiene una cuenta. Inicia sesión o usa otro correo.'})
+     c.execute('INSERT INTO churches(id,name) VALUES(?,?)',(church_id,church_name))
+     cur=c.execute('INSERT INTO users(email,password_hash,display_name) VALUES(?,?,?)',(email,hash_pw(password),name));user_id=cur.lastrowid
+     c.execute('INSERT INTO memberships(user_id,church_id,role) VALUES(?,?,?)',(user_id,church_id,'admin'))
+     for team_name,description,category in default_teams:
+      c.execute('INSERT INTO teams(church_id,name,description,category,call_room,created_at) VALUES(?,?,?,?,?,?)',(church_id,team_name,description,category,'neuma-'+secrets.token_hex(12),now))
+     c.execute('INSERT INTO church_settings(church_id,verse_text,verse_reference,verse_image,updated_by,updated_at) VALUES(?,?,?,?,?,?)',(church_id,'Pero los que esperan a Jehová tendrán nuevas fuerzas; levantarán alas como las águilas.','Isaías 40:31','',user_id,now))
+   except DB_INTEGRITY_ERRORS:return self.send_json(409,{'error':'No se pudo crear la iglesia; revisa el correo e intenta de nuevo.'})
+   return self.issue_session(user_id,201)
   if path=='/api/join':
    email=str(data.get('email','')).strip().lower()[:254]; name=str(data.get('name','')).strip()[:120]; password=str(data.get('password','')); code=str(data.get('code','')).strip().upper()
    if '@' not in email or len(password)<10 or not name or not code: return self.send_json(400,{'error':'Completa nombre, correo, código y contraseña (mínimo 10 caracteres).'})

@@ -28,7 +28,8 @@ La vista local es solo una demo; sus datos no se comparten con otros celulares. 
 - Proyección a pantalla completa para canciones y pasajes, navegación por diapositivas e imagen de fondo general, por canción o individual por diapositiva/texto. El selector está disponible directamente en cada elemento de la lista y en la pantalla proyectada; la letra se muestra más grande y permite ajustar el tamaño con A−/A+. Las imágenes quedan guardadas en el dispositivo del proyector.
 - Tareas compartidas que administración y editores pueden eliminar.
 - Biblia con NVI como opción predeterminada y Reina-Valera 1909 (RVR1909) integrada localmente desde una fuente marcada de dominio público/CC0. La imagen del versículo diario acepta archivos de origen de hasta 20 MB y los comprime en el navegador antes de guardarlos. Permite buscar palabras o referencias, copiar el texto y añadirlo a proyección. La RVR1960 no se incluye sin una licencia válida; para NVI se conserva la búsqueda externa y el pegado manual autorizado.
-- Invitaciones y roles de equipo para una comunidad de hasta 50 miembros.
+- Registro público de una iglesia nueva: quien se registra crea un espacio aislado y queda como administración; puede generar invitaciones para su equipo. Cada iglesia admite hasta 50 miembros.
+- Invitaciones y roles de equipo: administración puede crear códigos de un solo uso para miembros o editores.
 - Afinador cromático con micrófono y metrónomo integrado en Canciones; el metrónomo parte de los BPM/compás de la canción y admite marcar tempo.
 - Tema claro/oscuro, navegación móvil y acceso a Configuración.
 - Avisos persistentes dentro de la app. Las notificaciones del teléfono requieren HTTPS, VAPID y permiso por dispositivo; no se habilitan por el simple hecho de desplegar.
@@ -139,3 +140,12 @@ Los cambios v31 permanecen **sin publicar ni sincronizar**.
 - **Sin conexión:** después de iniciar sesión online y abrir/cargar la aplicación, se conserva en este navegador un perfil de acceso local con nombre e identificador/rol, pero no la contraseña. Si no hay red, la copia guardada se abre en modo claramente marcado de solo lectura; el chat y los cambios compartidos no se envían ni se guardan. La afinación, el metrónomo y el análisis de micrófono se procesan en el dispositivo. El acceso offline solo está disponible en el navegador/dispositivo donde ya se inició sesión.
 - **Biblia offline:** el service worker descarga el archivo local RVR1909 (1.2 MB comprimido); su lectura y búsqueda funcionan en el navegador sin conexión. También se mantienen los datos guardados en ese dispositivo, incluidos versículos y elementos de proyección. No se incluye el texto completo NVI offline. Requiere navegador actualizado compatible con `DecompressionStream` (por ejemplo Chrome reciente) y que la app se haya cargado online al menos una vez para instalar su caché.
 - Service worker `neuma-shell-v34`. Estos cambios permanecen **sin publicar ni sincronizar**.
+
+
+### Registro de una iglesia nueva (v35)
+
+- En la pantalla de acceso hay dos opciones separadas: **Tengo un código de invitación** para unirse a una iglesia existente, o **Crear una iglesia nueva** para crear un espacio independiente sin código. El registro solicita nombre de la persona administradora, nombre de la iglesia, correo y contraseña de al menos 10 caracteres.
+- La primera cuenta de la nueva iglesia recibe rol de administración y sesión iniciada. Se crean grupos iniciales vacíos y el versículo por defecto; no se copia el repertorio demo ni datos de otras iglesias.
+- Para invitar al equipo: abre **Usuarios y permisos → Crear invitación**, elige Miembro o Editor y comparte el código de un solo uso. Los códigos vencen en 7 días; la iglesia admite hasta 50 cuentas.
+- El registro público tiene un límite básico por dirección IP (10 intentos por hora, en memoria del proceso). No hay verificación de correo ni recuperación automática de contraseña en este flujo: usa un correo al que tengas acceso y conserva tus credenciales de forma segura.
+- Service worker `neuma-shell-v35`. Esta actualización **no se publicó ni sincronizó**.
