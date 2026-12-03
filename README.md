@@ -165,3 +165,14 @@ Los cambios v31 permanecen **sin publicar ni sincronizar**.
 - Las notificaciones dentro de la app se guardan en la base. Las del teléfono requieren desplegar con `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT`, instalar `pywebpush` (ya está en `requirements.txt`), HTTPS y permiso de notificaciones en cada dispositivo. `render.yaml` declara esas tres variables como secretos no sincronizados.
 - Para generar claves en un equipo propio: ejecuta `./generate_vapid_keys.sh` en una copia del proyecto con OpenSSL. Conserva privada la clave PEM (`secrets/vapid-private.pem`); en Render agrega `VAPID_PUBLIC_KEY` y `VAPID_SUBJECT` y el valor PEM como `VAPID_PRIVATE_KEY` (nunca la pegues en chats ni en GitHub). Después de desplegar, entra en NEUMA → Configuración → **Activar notificaciones en este teléfono** y acepta el permiso en Android/Chrome. Repite la activación en cada dispositivo/cuenta que deba recibir avisos.
 - La app no se desplegó ni sincronizó. Service worker `neuma-shell-v37`.
+
+
+### Pasos detallados para activar push en Render (v38)
+
+1. Actualiza el servicio con estos archivos y despliega. `requirements.txt` incluye `pywebpush`; el servidor no pedirá permiso al teléfono hasta que el despliegue confirme claves VAPID disponibles.
+2. En una computadora con el proyecto descargado, abre una terminal en la carpeta raíz y ejecuta `./generate_vapid_keys.sh` (en Windows, Git Bash con OpenSSL). Se crea `secrets/vapid-private.pem` y se actualiza `.env`. No incluyas `secrets/` ni `.env` en GitHub.
+3. En Render abre el servicio `neuma-music` → **Environment** y agrega/actualiza: `VAPID_PUBLIC_KEY` con el valor público del `.env`; `VAPID_SUBJECT` con `mailto:TU_CORREO`; y `VAPID_PRIVATE_KEY` con la clave privada. Para copiar la privada como una sola línea con `\n` literales (el servidor los convierte en saltos de línea), ejecuta en la carpeta del proyecto: `python -c "from pathlib import Path; print(Path('secrets/vapid-private.pem').read_text().replace('\n', r'\n'))"`. Pega esa salida solo en el campo secreto de Render. **Nunca la compartas por chat ni la subas a Git.**
+4. Guarda los cambios de Environment y espera que Render vuelva a quedar **Live**. En Android abre el sitio con HTTPS, inicia sesión, ve a **Configuración** y pulsa **Activar notificaciones en este teléfono**. Acepta el aviso del navegador.
+5. En Chrome Android, si antes se negó el permiso, entra a Información del sitio → Permisos → Notificaciones → Permitir (o Chrome → Configuración → Configuración de sitios → Notificaciones). También revisa que Android no tenga las notificaciones del sitio bloqueadas.
+
+El archivo descargable no incluye claves privadas: deben generarse en un dispositivo de confianza y pegarse directamente en el panel protegido de Render.
