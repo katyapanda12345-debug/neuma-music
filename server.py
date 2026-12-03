@@ -245,26 +245,40 @@ def push_ready():
  try:import pywebpush;return True
  except ImportError:return False
 
-def send_push_to_user(user_id,payload):
+def send_push_to_user(user_id,payload,church_id=None):
  if not push_ready():return
  try:
   from pywebpush import webpush, WebPushException
  except ImportError:return
- with conn() as c:rows=c.execute('SELECT endpoint,subscription_json FROM push_subscriptions WHERE user_id=?',(user_id,)).fetchall()
+ with conn() as c:rows=c.execute('SELECT endpoint,subscription_json FROM push_subscriptions WHERE user_id=? AND church_id=?',(user_id,church_id)).fetchall() if church_id else c.execute('SELECT endpoint,subscription_json FROM push_subscriptions WHERE user_id=?',(user_id,)).fetchall()
  for row in rows:
   try:webpush(subscription_info=json.loads(row['subscription_json']),data=json.dumps(payload,ensure_ascii=False),vapid_private_key=(VAPID_PRIVATE_KEY or VAPID_PRIVATE_KEY_FILE),vapid_claims={'sub':VAPID_SUBJECT},ttl=3600)
   except WebPushException as e:
    status=getattr(getattr(e,'response',None),'status_code',None)
    if status in (404,410):
-    with conn() as c:c.execute('DELETE FROM push_subscriptions WHERE endpoint=?',(row['endpoint'],))
+    with conn() as c:c.execute('DELETE FROM push_subscriptions WHERE endpoint=? AND church_id=?',(row['endpoint'],church_id)) if church_id else c.execute('DELETE FROM push_subscriptions WHERE endpoint=?',(row['endpoint'],))
   except Exception as e:print('Push delivery failed:',str(e)[:180])
 
 def add_notification(c,church_id,user_id,kind,title,body,link,created_by):
  if not user_id or int(user_id)==int(created_by):return
  now=int(time.time());title=title[:120];body=body[:500];link=link[:500]
- c.execute('INSERT INTO notifications(church_id,user_id,kind,title,body,link,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',(church_id,user_id,kind,title,body,link,created_by,now))
- try:threading.Thread(target=send_push_to_user,args=(int(user_id),{'title':title,'body':body,'link':link}),daemon=True).start()
+ cur=c.execute('INSERT INTO notifications(church_id,user_id,kind,title,body,link,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',(church_id,user_id,kind,title,body,link,created_by,now))
+ try:threading.Thread(target=send_push_to_user,args=(int(user_id),{'title':title,'body':body,'link':link,'tag':f'neuma-{church_id}-{cur.lastrowid}'},church_id),daemon=True).start()
  except Exception:pass
+
+def notify_team_chat(c,church_id,team_id,sender_id,sender_name,message,message_type='text'):
+ team=c.execute('SELECT name FROM teams WHERE id=? AND church_id=?',(team_id,church_id)).fetchone()
+ if not team:return
+ recipients=c.execute("SELECT DISTINCT m.user_id FROM memberships m LEFT JOIN team_members tm ON tm.user_id=m.user_id AND tm.team_id=? AND tm.church_id=m.church_id WHERE m.church_id=? AND (tm.user_id IS NOT NULL OR m.role IN ('admin','editor')) AND m.user_id<>?",(team_id,church_id,sender_id)).fetchall()
+ if message_type=='audio':preview='compartió un audio.'
+ elif message_type=='image':preview='compartió una imagen.'
+ elif message_type=='file':preview='compartió un archivo.'
+ else:
+  clean=' '.join(str(message or '').split())
+  preview=(clean[:150]+'…') if len(clean)>150 else clean
+ body=(str(sender_name or 'Un integrante')+': '+preview)[:500]
+ for recipient in recipients:
+  add_notification(c,church_id,int(recipient['user_id']),'chat_message','Nuevo mensaje en '+team['name'],body,'team:'+str(team_id),sender_id)
 
 def song_obj(r): return {'id':r['id'],'title':r['title'],'artist':r['artist'],'key':r['key'],'bpm':r['bpm'],'time_signature':r['time_signature'] if 'time_signature' in r.keys() else '', 'structure':r['structure'],'lyrics':r['lyrics'],'source_url':r['source_url'] if 'source_url' in r.keys() else '', 'fav':bool(r['fav'])}
 
@@ -573,6 +587,7 @@ class Handler(SimpleHTTPRequestHandler):
    with conn() as c:
     cur=c.execute('INSERT INTO group_messages(team_id,church_id,user_id,message,created_at,message_type,media_type,media_path,media_name,media_size) VALUES(?,?,?,?,?,?,?,?,?,?)',(tid,u['church_id'],u['id'],message,now,media_kind,mime,str(dest),filename,received))
     row=c.execute('SELECT m.id,m.message,m.created_at,m.message_type,m.media_type,m.media_name,m.media_size,u.id user_id,u.display_name FROM group_messages m JOIN users u ON u.id=m.user_id WHERE m.id=?',(cur.lastrowid,)).fetchone()
+    notify_team_chat(c,u['church_id'],tid,u['id'],u['display_name'],message,media_kind)
    mid=row['id'];url=f'/api/teams/{tid}/messages/{mid}/media'
    return self.send_json(201,{'message':{'id':mid,'message':row['message'],'created_at':row['created_at'],'message_type':row['message_type'],'media_type':row['media_type'],'media_name':row['media_name'],'media_size':row['media_size'],'media_url':url,'audio_url':url if media_kind=='audio' else '','user_id':row['user_id'],'name':row['display_name']}})
   except Exception as e:
@@ -765,6 +780,7 @@ class Handler(SimpleHTTPRequestHandler):
     if u['role'] not in ('admin','editor') and not c.execute('SELECT 1 FROM team_members WHERE team_id=? AND user_id=? AND church_id=?',(tid,u['id'],u['church_id'])).fetchone():return self.send_json(403,{'error':'Solo los integrantes de este grupo pueden enviar mensajes'})
     cur=c.execute('INSERT INTO group_messages(team_id,church_id,user_id,message,created_at,message_type,media_data,media_type,media_duration) VALUES(?,?,?,?,?,?,?,?,?)',(tid,u['church_id'],u['id'],message,int(time.time()),message_type,media_data,media_type,duration))
     row=c.execute('SELECT m.id,m.message,m.created_at,m.message_type,m.media_type,m.media_duration,u.id user_id,u.display_name FROM group_messages m JOIN users u ON u.id=m.user_id WHERE m.id=?',(cur.lastrowid,)).fetchone()
+    notify_team_chat(c,u['church_id'],tid,u['id'],u['display_name'],message,message_type)
    mid=row['id'];return self.send_json(201,{'message':{'id':mid,'message':row['message'],'created_at':row['created_at'],'message_type':row['message_type'],'media_type':row['media_type'],'duration':row['media_duration'],'audio_url':f'/api/teams/{tid}/messages/{mid}/audio' if message_type=='audio' else '','user_id':row['user_id'],'name':row['display_name']}})
   if path=='/api/teams':
    a=self.auth()

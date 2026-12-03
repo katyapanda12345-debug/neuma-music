@@ -149,3 +149,19 @@ Los cambios v31 permanecen **sin publicar ni sincronizar**.
 - Para invitar al equipo: abre **Usuarios y permisos → Crear invitación**, elige Miembro o Editor y comparte el código de un solo uso. Los códigos vencen en 7 días; la iglesia admite hasta 50 cuentas.
 - El registro público tiene un límite básico por dirección IP (10 intentos por hora, en memoria del proceso). No hay verificación de correo ni recuperación automática de contraseña en este flujo: usa un correo al que tengas acceso y conserva tus credenciales de forma segura.
 - Service worker `neuma-shell-v35`. Esta actualización **no se publicó ni sincronizó**.
+
+
+### Alineación de acordes y afinador de alta resolución (v36)
+
+- Las canciones conservan espacios y columnas al guardar: se normalizan saltos de línea/espacios en blanco externos, pero ya no se recortan las sangrías de la primera o última línea.
+- Las líneas de acordes y letra se presentan en una cuadrícula monoespaciada horizontal; así el reflujo del teléfono no desplaza los acordes. Si el texto de entrada trae espaciado explícito, se mantienen las columnas; si los acordes vienen separados por un solo espacio, NEUMA distribuye los cambios sobre las palabras como una guía, que conviene revisar antes de guardar.
+- El afinador usa una ventana de audio más larga, análisis YIN y mediana de lecturas en escala de cents; muestra décimas de cent y descarta señales poco periódicas. Se probó con tonos sintéticos de 30.87 a 659.3 Hz (con armónicos y ruido leve); esto no garantiza igual resultado con cada micrófono, instrumento o habitación. Para máxima estabilidad, afina una cuerda aislada en un lugar silencioso.
+- Service worker `neuma-shell-v36`. Sin publicar ni sincronizar.
+
+
+### Notificaciones push ampliadas (v37)
+
+- NEUMA registra notificaciones para grupos, asignaciones de puestos y tareas asignadas; desde v37 también avisa a los miembros del grupo (y a administración/editores) cuando alguien manda texto, audio o adjuntos. Se excluye a quien envía el mensaje.
+- Las notificaciones dentro de la app se guardan en la base. Las del teléfono requieren desplegar con `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT`, instalar `pywebpush` (ya está en `requirements.txt`), HTTPS y permiso de notificaciones en cada dispositivo. `render.yaml` declara esas tres variables como secretos no sincronizados.
+- Para generar claves en un equipo propio: ejecuta `./generate_vapid_keys.sh` en una copia del proyecto con OpenSSL. Conserva privada la clave PEM (`secrets/vapid-private.pem`); en Render agrega `VAPID_PUBLIC_KEY` y `VAPID_SUBJECT` y el valor PEM como `VAPID_PRIVATE_KEY` (nunca la pegues en chats ni en GitHub). Después de desplegar, entra en NEUMA → Configuración → **Activar notificaciones en este teléfono** y acepta el permiso en Android/Chrome. Repite la activación en cada dispositivo/cuenta que deba recibir avisos.
+- La app no se desplegó ni sincronizó. Service worker `neuma-shell-v37`.
