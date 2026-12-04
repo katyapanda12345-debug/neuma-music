@@ -176,3 +176,10 @@ Los cambios v31 permanecen **sin publicar ni sincronizar**.
 5. En Chrome Android, si antes se negó el permiso, entra a Información del sitio → Permisos → Notificaciones → Permitir (o Chrome → Configuración → Configuración de sitios → Notificaciones). También revisa que Android no tenga las notificaciones del sitio bloqueadas.
 
 El archivo descargable no incluye claves privadas: deben generarse en un dispositivo de confianza y pegarse directamente en el panel protegido de Render.
+
+
+### Estado push por dispositivo (v39)
+
+- Configuración ahora consulta la suscripción del navegador/dispositivo actual, en vez de considerar como activa cualquier suscripción de la cuenta. Así, activar avisos en la computadora ya no debe ocultar que falta activarlos en Android.
+- En el teléfono abre NEUMA en Chrome, inicia sesión y activa las notificaciones desde **Configuración**; permite el aviso de Chrome y habilita las notificaciones de NEUMA/Chrome en Android. La suscripción es independiente por dispositivo.
+- Este cambio local aún no se publicó ni sincronizó. Service worker `neuma-shell-v39`.

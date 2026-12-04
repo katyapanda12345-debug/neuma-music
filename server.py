@@ -378,7 +378,11 @@ class Handler(SimpleHTTPRequestHandler):
     return self.send_json(404,{'error':'Ruta bíblica no encontrada.'})
    if path=='/api/push/public-key':return self.send_json(200,{'public_key':VAPID_PUBLIC_KEY,'available':push_ready()})
    if path=='/api/push/status':
-    with conn() as c:r=c.execute('SELECT 1 FROM push_subscriptions WHERE user_id=? AND church_id=? LIMIT 1',(u['id'],u['church_id'])).fetchone()
+    query=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+    endpoint=(query.get('endpoint') or [''])[0].strip()
+    if endpoint and len(endpoint)<=2000:
+     with conn() as c:r=c.execute('SELECT 1 FROM push_subscriptions WHERE endpoint=? AND user_id=? AND church_id=? LIMIT 1',(endpoint,u['id'],u['church_id'])).fetchone()
+    else:r=None
     return self.send_json(200,{'subscribed':bool(r),'available':push_ready()})
    if path=='/api/notifications':
     with conn() as c:
