@@ -183,3 +183,10 @@ El archivo descargable no incluye claves privadas: deben generarse en un disposi
 - Configuración ahora consulta la suscripción del navegador/dispositivo actual, en vez de considerar como activa cualquier suscripción de la cuenta. Así, activar avisos en la computadora ya no debe ocultar que falta activarlos en Android.
 - En el teléfono abre NEUMA en Chrome, inicia sesión y activa las notificaciones desde **Configuración**; permite el aviso de Chrome y habilita las notificaciones de NEUMA/Chrome en Android. La suscripción es independiente por dispositivo.
 - Este cambio local aún no se publicó ni sincronizó. Service worker `neuma-shell-v39`.
+
+
+### Alineación estable de acordes (v40)
+
+- Se eliminó el espaciado tipográfico extra heredado en la cuadrícula de acordes y en la letra monoespaciada. El espaciado acumulativo provocaba que los acordes se desfasaran progresivamente respecto de las palabras, en especial en líneas largas.
+- Esta versión corrige la presentación de acordes y la identificación de push por dispositivo de v39. No incluye la integración futura de Cloudflare R2; conserva el límite de archivos de chat que ya tenga el servidor desplegado.
+- Service worker `neuma-shell-v40`; no se publica ni sincroniza automáticamente.
